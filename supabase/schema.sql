@@ -1,0 +1,191 @@
+-- Pathfinder — Supabase PostgreSQL schema
+-- Run this in the Supabase SQL editor. It is safe to re-run (idempotent seed).
+
+create extension if not exists pgcrypto;
+
+-- Assessment versions -------------------------------------------------------
+create table if not exists public.assessment_versions (
+  id uuid primary key default gen_random_uuid(),
+  version text not null unique,
+  title text not null,
+  is_active boolean not null default false,
+  config jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- Pathways ------------------------------------------------------------------
+create table if not exists public.pathways (
+  id text primary key check (char_length(id) between 2 and 4),
+  name text not null,
+  short_description text not null,
+  focus text not null,
+  beginner_project text not null,
+  sort_order integer not null unique,
+  created_at timestamptz not null default now()
+);
+
+-- Participants --------------------------------------------------------------
+create table if not exists public.participants (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null check (char_length(trim(full_name)) between 2 and 100),
+  experience_level text not null check (experience_level in (
+    'complete-beginner',
+    'some-python',
+    'basic-programming',
+    'previous-projects'
+  )),
+  availability text not null check (availability in (
+    '2-3-hours',
+    '4-5-hours',
+    '6-8-hours',
+    'full-time'
+  )),
+  created_at timestamptz not null default now()
+);
+
+-- Submissions ----------------------------------------------------------------
+-- Only a SHA-256 hash of the result token is stored. The raw token is shown
+-- to the participant once and cannot be recovered from the database.
+create table if not exists public.submissions (
+  id uuid primary key default gen_random_uuid(),
+  participant_id uuid not null references public.participants(id) on delete cascade,
+  assessment_version_id uuid not null references public.assessment_versions(id),
+  result_token_hash text not null unique check (char_length(result_token_hash) = 64),
+  submission_fingerprint text not null unique check (char_length(submission_fingerprint) = 64),
+  answers jsonb not null,
+  scores jsonb not null,
+  top_pathway_ids text[] not null check (cardinality(top_pathway_ids) between 1 and 3),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists submissions_created_at_idx on public.submissions (created_at desc);
+create index if not exists submissions_participant_id_idx on public.submissions (participant_id);
+
+-- Administrator allowlist ---------------------------------------------------
+-- No public registration route exists. Add an administrator by inserting their
+-- (lowercase) Auth email here after creating the user in Supabase Auth.
+create table if not exists public.admin_allowlist (
+  email text primary key check (email = lower(email)),
+  created_at timestamptz not null default now()
+);
+
+-- Admin check used by RLS policies ------------------------------------------
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1
+    from public.admin_allowlist a
+    where a.email = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+
+revoke execute on function public.is_admin() from public;
+grant execute on function public.is_admin() to authenticated;
+
+-- Row Level Security ---------------------------------------------------------
+alter table public.assessment_versions enable row level security;
+alter table public.pathways enable row level security;
+alter table public.participants enable row level security;
+alter table public.submissions enable row level security;
+alter table public.admin_allowlist enable row level security;
+
+-- Non-sensitive reference data is readable by everyone.
+drop policy if exists "Anyone can read pathways" on public.pathways;
+create policy "Anyone can read pathways"
+  on public.pathways for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "Anyone can read assessment versions" on public.assessment_versions;
+create policy "Anyone can read assessment versions"
+  on public.assessment_versions for select
+  to anon, authenticated
+  using (true);
+
+-- Private data: authenticated administrators only. There are deliberately no
+-- anon policies, and no public insert/update/delete policies on these tables.
+-- The server-side submission endpoint uses the service role, which bypasses
+-- RLS and is never exposed to the browser.
+drop policy if exists "Admins can read participants" on public.participants;
+create policy "Admins can read participants"
+  on public.participants for select
+  to authenticated
+  using (public.is_admin());
+
+drop policy if exists "Admins can read submissions" on public.submissions;
+create policy "Admins can read submissions"
+  on public.submissions for select
+  to authenticated
+  using (public.is_admin());
+
+-- admin_allowlist intentionally has no policies: service role only.
+
+-- Seed ----------------------------------------------------------------------
+insert into public.assessment_versions (version, title, is_active, config)
+values (
+  'v1',
+  'Technology Career Pathways Assessment — Engineering Workation 2026/2027',
+  true,
+  '{"questionCount": 10, "pathwayCount": 13}'::jsonb
+)
+on conflict (version) do update set
+  title = excluded.title,
+  is_active = true,
+  config = excluded.config;
+
+insert into public.pathways (id, name, short_description, focus, beginner_project, sort_order)
+values
+  ('FE', 'Frontend Engineering', 'Build the interfaces people interact with.',
+   'Frontend engineering focuses on creating accessible, responsive interfaces and turning product ideas into interactive experiences in the browser.',
+   'Build a personal portfolio site with a responsive layout, a small interactive component, and an accessible navigation menu.', 1),
+  ('BE', 'Backend Engineering', 'Design the logic, APIs and data behind products.',
+   'Backend engineering focuses on application logic, APIs, databases, authentication and the services that make products work reliably.',
+   'Build a small task management API with user accounts, input validation, a database and a few well-tested endpoints.', 2),
+  ('FS', 'Full-stack Engineering', 'Work across the interface and the underlying system.',
+   'Full-stack engineering focuses on connecting user interfaces with APIs, databases and server-side logic to deliver complete product features.',
+   'Build a simple reading-list app with a frontend, an API, a database and a deployment to a free hosting provider.', 3),
+  ('AI', 'AI Engineering', 'Create applications powered by AI models and services.',
+   'AI Engineering focuses on building applications using AI models and services, including prompting, retrieval, evaluation and integrating model outputs into useful products.',
+   'Build an AI-powered document assistant that answers questions about a small set of documents and shows its sources.', 4),
+  ('ML', 'Machine Learning Engineering', 'Train, evaluate and deploy machine learning models.',
+   'Machine Learning Engineering focuses on training, evaluating, and deploying machine learning models, including data preparation, model selection and monitoring.',
+   'Train a small classifier on a public dataset, evaluate it with a held-out test set, and expose it through a simple API.', 5),
+  ('DA', 'Data Analytics', 'Turn data into clear, actionable insights.',
+   'Data analytics focuses on exploring datasets, cleaning information, finding trends and communicating insights through charts and reports.',
+   'Analyse a public CSV dataset, clean it, create three charts and write a short report explaining what you found.', 6),
+  ('DS', 'Data Science', 'Use statistics and experimentation to answer questions.',
+   'Data Science focuses on statistical analysis, experimentation, and predictive insights, combining domain questions with data and modelling.',
+   'Analyse a public dataset, test a simple hypothesis with statistical reasoning and present your conclusions and limitations.', 7),
+  ('DE', 'Data Engineering', 'Build reliable pipelines and data infrastructure.',
+   'Data Engineering focuses on building reliable data pipelines and infrastructure that move, transform and store data so it can be used dependably.',
+   'Create a small pipeline that loads a public CSV, cleans it, stores it in a database and refreshes on a schedule.', 8),
+  ('CP', 'Cloud, DevOps and Platform Engineering', 'Automate infrastructure, deployments and reliability.',
+   'Cloud/DevOps/Platform Engineering focuses on infrastructure, automation, deployment, and reliability, including monitoring and repeatable environments.',
+   'Containerise a small app, write an automated deployment pipeline and add basic health checks and monitoring.', 9),
+  ('CY', 'Cybersecurity', 'Protect systems and manage security risks.',
+   'Cybersecurity focuses on protecting systems, identifying vulnerabilities, and managing security risks through careful analysis and secure practices.',
+   'Set up a small lab environment, practise basic hardening checks and document how you would secure a simple web application.', 10),
+  ('QA', 'Quality Assurance and Software Testing', 'Find defects and raise confidence in software.',
+   'Quality assurance and software testing focuses on designing test cases, finding defects early and improving the reliability and usability of software.',
+   'Write a test plan and a small automated test suite for a simple application, covering common and edge-case user flows.', 11),
+  ('MO', 'Mobile Development', 'Build applications for phones and tablets.',
+   'Mobile development focuses on building responsive applications for phones and tablets, with attention to touch interactions, performance and platform conventions.',
+   'Build a simple mobile app with two screens, local storage and a form that validates input before saving.', 12),
+  ('UX', 'UI/UX and Product Design', 'Shape usable, thoughtful digital experiences.',
+   'UI/UX and product design focuses on understanding users, designing clear interfaces and improving how people experience a product.',
+   'Redesign one screen of an app you use often: sketch the current flow, identify problems and create a clearer prototype.', 13)
+on conflict (id) do update set
+  name = excluded.name,
+  short_description = excluded.short_description,
+  focus = excluded.focus,
+  beginner_project = excluded.beginner_project,
+  sort_order = excluded.sort_order;
+
+-- Example administrator (replace with your own Auth user email):
+-- insert into public.admin_allowlist (email) values ('admin@example.com')
+--   on conflict (email) do nothing;
