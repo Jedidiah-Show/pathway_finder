@@ -1,5 +1,7 @@
 import { PATHWAY_BY_ID, type PathwayDefinition, type PathwayId } from "../assessment/pathways";
 import { rankPathways, type AnswerMap } from "../assessment/scoring";
+import { buildExecutionPlan, generateDailyActivities, type DailyActivity, type ExecutionPlan } from "./execution";
+import { generateWeeklyObjectives, type WeeklyObjective } from "./schedule";
 import type { ExperienceLevel } from "../validation";
 import type { CareerRoadmap, RoadmapMilestone } from "./types";
 
@@ -31,6 +33,24 @@ export interface RoadmapFromAssessmentInput {
   answers: AnswerMap;
   experienceLevel: ExperienceLevel;
   careerObjective?: string;
+}
+
+export interface PersistedCareerRoadmap extends CareerRoadmap {
+  weeks: WeeklyObjective[];
+  dailyActivities: DailyActivity[];
+}
+
+/**
+ * Build the persisted learner roadmap snapshot: the generated roadmap plus its
+ * derived execution layers (weekly objectives and daily activities).
+ */
+export function buildPersistedCareerRoadmap(roadmap: CareerRoadmap): PersistedCareerRoadmap {
+  const executionPlan: ExecutionPlan = buildExecutionPlan(roadmap);
+  return {
+    ...roadmap,
+    weeks: generateWeeklyObjectives(roadmap),
+    dailyActivities: generateDailyActivities(executionPlan),
+  };
 }
 
 /**

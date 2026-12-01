@@ -10,7 +10,7 @@ import type {
   SubmissionInput,
 } from "@/lib/validation";
 import { rankPathways } from "@/lib/assessment/scoring";
-import { generateRoadmapFromAssessment } from "@/lib/roadmaps/generate";
+import { generateRoadmapFromAssessment, buildPersistedCareerRoadmap } from "@/lib/roadmaps/generate";
 
 let adminClient: SupabaseClient | undefined;
 
@@ -385,15 +385,16 @@ export async function createLearnerRoadmapFromSubmission(input: {
     throw new Error("Submission not found.");
   }
 
-  const roadmap = generateRoadmapFromAssessment({
+  const generated = generateRoadmapFromAssessment({
     answers: submission.answers,
     experienceLevel: (submission.participants?.experience_level ?? "complete-beginner") as ExperienceLevel,
   });
+  const persisted = buildPersistedCareerRoadmap(generated);
 
   return createLearnerRoadmap({
     learnerId: input.learnerId,
-    pathwayId: roadmap.pathwayId,
-    careerObjective: roadmap.careerObjective,
-    roadmap,
+    pathwayId: persisted.pathwayId,
+    careerObjective: persisted.careerObjective,
+    roadmap: persisted,
   });
 }
