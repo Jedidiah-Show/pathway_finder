@@ -449,3 +449,78 @@ export async function updateLearnerRoadmapActivityStatus(input: {
     throw new Error(`Could not update learner roadmap activity: ${updateError.message}`);
   }
 }
+
+export interface EvidenceRecord {
+  id: string;
+  learner_id: string;
+  activity_id: string;
+  evidence_type: string;
+  title: string;
+  description: string | null;
+  external_url: string;
+  storage_path: string | null;
+  submitted_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  review_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function createEvidence(input: {
+  learnerId: string;
+  activityId: string;
+  evidenceType: string;
+  title: string;
+  description: string | null;
+  externalUrl: string;
+}): Promise<EvidenceRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("activity_evidence")
+    .insert({
+      learner_id: input.learnerId,
+      activity_id: input.activityId,
+      evidence_type: input.evidenceType,
+      title: input.title,
+      description: input.description,
+      external_url: input.externalUrl,
+    })
+    .select(
+      "id, learner_id, activity_id, evidence_type, title, description, external_url, storage_path, submitted_at, reviewed_at, reviewed_by, review_status, created_at, updated_at",
+    )
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Could not save evidence: ${error?.message ?? "unknown error"}`);
+  }
+  return data as unknown as EvidenceRecord;
+}
+
+export async function getEvidenceForActivity(activityId: string): Promise<EvidenceRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("activity_evidence")
+    .select(
+      "id, learner_id, activity_id, evidence_type, title, description, external_url, storage_path, submitted_at, reviewed_at, reviewed_by, review_status, created_at, updated_at",
+    )
+    .eq("activity_id", activityId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(`Could not load evidence: ${error.message}`);
+  return (data ?? []) as unknown as EvidenceRecord[];
+}
+
+export async function getEvidenceForLearner(learnerId: string): Promise<EvidenceRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("activity_evidence")
+    .select(
+      "id, learner_id, activity_id, evidence_type, title, description, external_url, storage_path, submitted_at, reviewed_at, reviewed_by, review_status, created_at, updated_at",
+    )
+    .eq("learner_id", learnerId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(`Could not load evidence: ${error.message}`);
+  return (data ?? []) as unknown as EvidenceRecord[];
+}

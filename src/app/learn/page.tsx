@@ -4,13 +4,25 @@ import { BookOpen } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  createEvidence,
+  getEvidenceForLearner,
   getLearnerByAuthUserId,
   getLearnerRoadmaps,
   getSubmissionsByLearner,
   updateLearnerRoadmapActivityStatus,
 } from "@/lib/supabase/admin";
+import type { EvidenceRecord } from "@/lib/supabase/admin";
 import type { PersistedCareerRoadmap } from "@/lib/roadmaps/generate";
 import { calculateLearnerProgress } from "@/lib/progress/calculate";
 import { getAdminUser, createSupabaseServerClient } from "@/lib/supabase/server";
@@ -29,6 +41,25 @@ async function toggleActivityStatus(formData: FormData) {
   const activityId = formData.get("activityId") as string;
   const status = formData.get("status") as "planned" | "in_progress" | "completed";
   await updateLearnerRoadmapActivityStatus({ learnerId, roadmapId, activityId, status });
+  redirect("/learn");
+}
+
+async function submitEvidence(formData: FormData) {
+  "use server";
+  const learnerId = formData.get("learnerId") as string;
+  const activityId = formData.get("activityId") as string;
+  const evidenceType = formData.get("evidenceType") as string;
+  const title = formData.get("title") as string;
+  const description = formData.get("description") as string | null;
+  const externalUrl = formData.get("externalUrl") as string;
+  await createEvidence({
+    learnerId,
+    activityId,
+    evidenceType,
+    title,
+    description,
+    externalUrl,
+  });
   redirect("/learn");
 }
 
@@ -53,6 +84,7 @@ export default async function LearnPage() {
   const dailyActivities = persistedRoadmap?.dailyActivities ?? [];
   const progress =
     dailyActivities.length > 0 ? calculateLearnerProgress(dailyActivities) : null;
+  const learnerEvidence = learner ? await getEvidenceForLearner(learner.id) : [];
 
   return (
     <div className="container max-w-5xl py-10 sm:py-14">
@@ -147,38 +179,111 @@ export default async function LearnPage() {
                       Daily execution
                     </p>
                     <ul className="mt-2 space-y-1">
-                      {dailyActivities.map((activity) => (
-                        <li key={activity.id} className="flex items-center gap-2 p-2 rounded-lg border border-white/10 bg-white/[0.02]">
-                          <form action={toggleActivityStatus} className="flex items-center gap-2 w-full">
-                            <input type="hidden" name="learnerId" value={learner?.id ?? ""} />
-                            <input type="hidden" name="roadmapId" value={persistedRoadmap.id} />
-                            <input type="hidden" name="activityId" value={activity.id} />
-                            <input
-                              type="hidden"
-                              name="status"
-                              value={
-                                activity.status === "completed"
-                                  ? "planned"
-                                  : "completed"
-                              }
-                            />
-                            <Button
-                              type="submit"
-                              variant={activity.status === "completed" ? "default" : "outline"}
-                              size="sm"
-                              className="flex-1 text-left text-xs font-normal"
-                            >
-                              {activity.status === "completed" ? "✔ Mark planned" : "✔ Mark complete"}
-                            </Button>
-                            <Badge variant="outline" className="text-xs">
-                              {activity.status}
-                            </Badge>
-                          </form>
-                          <span className="text-xs text-muted-foreground">
-                            {activity.activityType} · ~{Math.round(activity.estimatedMinutes / 60)}h
-                          </span>
-                        </li>
-                      ))}
+                      {dailyActivities.map((activity) => {
+                        const activityEvidence = learnerEvidence.filter(
+                          (evidence) => evidence.activity_id === activity.id,
+                        );
+                        return (
+                          <li key={activity.id} className="flex flex-col gap-2 p-3 rounded-lg border border-white/10 bg-white/[0.02] text-sm">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2">
+                                <form action={toggleActivityStatus} className="flex items-center gap-2">
+                                  <input type="hidden" name="learnerId" value={learner?.id ?? ""} />
+                                  <input type="hidden" name="roadmapId" value={persistedRoadmap.id} />
+                                  <input type="hidden" name="activityId" value={activity.id} />
+                                  <input
+                                    type="hidden"
+                                    name="status"
+                                    value={
+                                      activity.status === "completed"
+                                        ? "planned"
+                                        : "completed"
+                                    }
+                                  />
+                                  <Button
+                                    type="submit"
+                                    variant={
+                                      activity.status === "completed" ? "default" : "outline"
+                                    }
+                                    size="sm"
+                                    className="text-left text-xs font-normal"
+                                  >
+                                    {activity.status === "completed"
+                                      ? "✔ Mark planned"
+                                      : "✔ Mark complete"}
+                                  </Button>
+                                  <Badge variant="outline" className="text-xs">
+                                    {activity.status}
+                                  </Badge>
+                                </form>
+                                <span className="text-xs text-muted-foreground ml-auto">
+                                  {activity.activityType} ·
+                                  ~{Math.round(activity.estimatedMinutes / 60)}h
+                                </span>
+                              </div>
+                            </div>
+                            {activityEvidence.length > 0 ? (
+                              <div className="mt-2 space-y-1">
+                                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                                  Evidence
+                                </p>
+                                {activityEvidence.map((evidence) => (
+                                  <div
+                                    key={evidence.id}
+                                    className="flex items-center gap-2"
+                                  >
+                                    <a
+                                      href={evidence.external_url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-xs text-primary underline hover:no-underline"
+                                    >
+                                      {evidence.title}
+                                    </a>
+                                    <Badge variant="outline" className="text-xs">
+                                      {evidence.evidence_type}
+                                    </Badge>
+                                    <span className="text-xs text-muted-foreground">
+                                      {evidence.review_status}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+                            <form action={submitEvidence} className="mt-2 flex gap-2">
+                              <input type="hidden" name="learnerId" value={learner?.id ?? ""} />
+                              <input type="hidden" name="activityId" value={activity.id} />
+                              <Select defaultValue="other" name="evidenceType">
+                                <SelectTrigger className="h-8 w-[120px]">
+                                  <SelectValue placeholder="Type" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="github_repository">GitHub repository</SelectItem>
+                                  <SelectItem value="deployed_application">
+                                    Deployed application
+                                  </SelectItem>
+                                  <SelectItem value="document">Document</SelectItem>
+                                  <SelectItem value="screenshot">Screenshot</SelectItem>
+                                  <SelectItem value="other">Other</SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <Input
+                                name="title"
+                                placeholder="Evidence title"
+                                className="h-8 flex-1 text-xs"
+                              />
+                              <Input
+                                name="externalUrl"
+                                placeholder="URL (GitHub, deployed app…)"
+                                className="h-8 flex-1 text-xs"
+                              />
+                              <Button type="submit" size="sm">
+                                Add evidence
+                              </Button>
+                            </form>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 ) : null}

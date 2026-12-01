@@ -241,3 +241,71 @@ create policy "Admins can read learner roadmaps"
   on public.learner_roadmaps for select
   to authenticated
   using (public.is_admin());
+
+-- Activity evidence (Pathfinder 2.0 — Milestone 4)
+-- Evidence links external proof (repository URL, deployed app, document) to
+-- daily execution activities. External URLs only — no course content hosting.
+create table if not exists public.activity_evidence (
+  id uuid primary key default gen_random_uuid(),
+  learner_id uuid not null references public.learners(id) on delete cascade,
+  activity_id text not null,
+  evidence_type text not null check (evidence_type in (
+    'github_repository',
+    'deployed_application',
+    'document',
+    'screenshot',
+    'other'
+  )),
+  title text not null,
+  description text,
+  external_url text not null check (char_length(external_url) between 1 and 500),
+  storage_path text,
+  submitted_at timestamptz not null default now(),
+  reviewed_at timestamptz,
+  reviewed_by uuid references auth.users(id),
+  review_status text not null default 'pending' check (review_status in (
+    'pending',
+    'reviewed',
+    'requires_improvement'
+  )),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists activity_evidence_learner_id_idx
+  on public.activity_evidence (learner_id);
+
+create index if not exists activity_evidence_activity_id_idx
+  on public.activity_evidence (activity_id);
+
+alter table public.activity_evidence enable row level security;
+
+drop policy if exists "Learners can read own evidence" on public.activity_evidence;
+create policy "Learners can read own evidence"
+  on public.activity_evidence for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.learners l
+      where l.id = activity_evidence.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Learners can insert own evidence" on public.activity_evidence;
+create policy "Learners can insert own evidence"
+  on public.activity_evidence for insert
+  to authenticated
+  with check (
+    exists (
+      select 1 from public.learners l
+      where l.id = activity_evidence.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Admins can read all evidence" on public.activity_evidence;
+create policy "Admins can read all evidence"
+  on public.activity_evidence for select
+  to authenticated
+  using (public.is_admin());
