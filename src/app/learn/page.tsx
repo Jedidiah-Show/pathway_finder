@@ -4,6 +4,7 @@ import { BookOpen } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import {
   getLearnerByAuthUserId,
   getLearnerRoadmaps,
@@ -11,6 +12,7 @@ import {
   updateLearnerRoadmapActivityStatus,
 } from "@/lib/supabase/admin";
 import type { PersistedCareerRoadmap } from "@/lib/roadmaps/generate";
+import { calculateLearnerProgress } from "@/lib/progress/calculate";
 import { getAdminUser, createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +51,8 @@ export default async function LearnPage() {
     ? (latestRoadmap.roadmap as PersistedCareerRoadmap)
     : null;
   const dailyActivities = persistedRoadmap?.dailyActivities ?? [];
+  const progress =
+    dailyActivities.length > 0 ? calculateLearnerProgress(dailyActivities) : null;
 
   return (
     <div className="container max-w-5xl py-10 sm:py-14">
@@ -91,6 +95,38 @@ export default async function LearnPage() {
                     </p>
                   </div>
                 ))}
+              </div>
+            ) : null}
+            {progress ? (
+              <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm">
+                <p className="text-sm font-medium">Execution progress</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <Progress value={progress.completionPercent} className="h-3 flex-1" />
+                  <span className="text-xs font-medium">
+                    {progress.completedActivities}/{progress.totalActivities} activities
+                  </span>
+                  <span className="text-xs text-muted-foreground ml-auto">
+                    {progress.completionPercent}%
+                  </span>
+                </div>
+                {progress.weeklyProgress.length > 1 ? (
+                  <div className="mt-2 space-y-1">
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Weekly
+                    </p>
+                    {progress.weeklyProgress.map((week) => (
+                      <div
+                        key={week.week}
+                        className="flex items-center justify-between text-xs text-muted-foreground"
+                      >
+                        <span>Week {week.week}</span>
+                        <span>
+                          {week.completed}/{week.total}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {persistedRoadmap ? (
