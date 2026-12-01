@@ -898,3 +898,61 @@ export async function getDiscussionComments(discussionId: string): Promise<Discu
   if (error) throw new Error(`Could not load comments: ${error.message}`);
   return (data ?? []) as unknown as DiscussionCommentRecord[];
 }
+
+export interface CompetencyRecordRecord {
+  id: string;
+  learner_id: string;
+  pathway_id: string | null;
+  competency_name: string;
+  description: string | null;
+  evidence_id: string | null;
+  review_id: string | null;
+  assessment_status: string;
+  verified_by: string | null;
+  verified_at: string | null;
+  created_at: string;
+}
+
+export async function createCompetencyRecord(input: {
+  learnerId: string;
+  pathwayId: string | null;
+  competencyName: string;
+  description: string | null;
+  evidenceId: string | null;
+  reviewId: string | null;
+}): Promise<CompetencyRecordRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("competency_records")
+    .insert({
+      learner_id: input.learnerId,
+      pathway_id: input.pathwayId,
+      competency_name: input.competencyName,
+      description: input.description,
+      evidence_id: input.evidenceId,
+      review_id: input.reviewId,
+    })
+    .select(
+      "id, learner_id, pathway_id, competency_name, description, evidence_id, review_id, assessment_status, verified_by, verified_at, created_at",
+    )
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Could not save competency record: ${error?.message ?? "unknown error"}`);
+  }
+  return data as unknown as CompetencyRecordRecord;
+}
+
+export async function getCompetenciesForLearner(learnerId: string): Promise<CompetencyRecordRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("competency_records")
+    .select(
+      "id, learner_id, pathway_id, competency_name, description, evidence_id, review_id, assessment_status, verified_by, verified_at, created_at",
+    )
+    .eq("learner_id", learnerId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(`Could not load competency records: ${error.message}`);
+  return (data ?? []) as unknown as CompetencyRecordRecord[];
+}

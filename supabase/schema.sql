@@ -573,3 +573,61 @@ create policy "Admins can manage discussion comments"
   to authenticated
   using (public.is_admin())
   with check (public.is_admin());
+
+-- Competency records (Pathfinder 2.0 — Milestone 8)
+-- Evidence-backed professional growth. Distinguish self-reported competencies
+-- from verified competencies; completion is not proof of competence.
+create table if not exists public.competency_records (
+  id uuid primary key default gen_random_uuid(),
+  learner_id uuid not null references public.learners(id) on delete cascade,
+  pathway_id text references public.pathways(id),
+  competency_name text not null,
+  description text,
+  evidence_id uuid,
+  review_id uuid,
+  assessment_status text not null default 'self_reported' check (assessment_status in (
+    'self_reported',
+    'evidence_submitted',
+    'reviewed',
+    'verified',
+    'requires_improvement'
+  )),
+  verified_by uuid references auth.users(id),
+  verified_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists competency_records_learner_id_idx
+  on public.competency_records (learner_id, assessment_status);
+
+alter table public.competency_records enable row level security;
+
+drop policy if exists "Learners can read own competencies" on public.competency_records;
+create policy "Learners can read own competencies"
+  on public.competency_records for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.learners l
+      where l.id = competency_records.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Learners can insert own competencies" on public.competency_records;
+create policy "Learners can insert own competencies"
+  on public.competency_records for insert
+  to authenticated
+  with check (
+    exists (
+      select 1 from public.learners l
+      where l.id = competency_records.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Admins can read all competency records" on public.competency_records;
+create policy "Admins can read all competency records"
+  on public.competency_records for select
+  to authenticated
+  using (public.is_admin());
