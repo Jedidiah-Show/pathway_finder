@@ -10,7 +10,12 @@ import type {
   SubmissionInput,
 } from "@/lib/validation";
 import { rankPathways } from "@/lib/assessment/scoring";
-import { generateRoadmapFromAssessment, buildPersistedCareerRoadmap } from "@/lib/roadmaps/generate";
+import {
+  generateRoadmapFromAssessment,
+  buildPersistedCareerRoadmap,
+  type PersistedCareerRoadmap,
+} from "@/lib/roadmaps/generate";
+import type { DailyActivityStatus } from "@/lib/roadmaps/execution";
 
 let adminClient: SupabaseClient | undefined;
 
@@ -397,4 +402,50 @@ export async function createLearnerRoadmapFromSubmission(input: {
     careerObjective: persisted.careerObjective,
     roadmap: persisted,
   });
+}
+
+export async function updateLearnerRoadmapActivityStatus(input: {
+  learnerId: string;
+  roadmapId: string;
+  activityId: string;
+  status: DailyActivityStatus;
+}): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  const { data: roadmap, error: fetchError } = await supabase
+    .from("learner_roadmaps")
+    .select("id, learner_id, roadmap")
+    .eq("id", input.roadmapId)
+    .eq("learner_id", input.learnerId)
+    .maybeSingle();
+
+  if (fetchError || !roadmap) {
+    throw new Error("Learner roadmap not found.");
+  }
+
+  const updatedRoadmap = roadmap.roadmap as PersistedCareerRoadmap;
+  if (!updatedRoadmap.dailyActivities) {
+    throw new Error("Learner roadmap has no daily activities.");
+  }
+
+  const activityIndex = updatedRoadmap.dailyActivities.findIndex(
+    (activity) => activity.id === input.activityId,
+  );
+  if (activityIndex === -1) {
+    throw new Error("Daily activity not found.");
+  }
+
+  updatedRoadmap.dailyActivities[activityIndex] = {
+    ...updatedRoadmap.dailyActivities[activityIndex],
+    status: input.status,
+  };
+
+  const { error: updateError } = await supabase
+    .from("learner_roadmaps")
+    .update({ roadmap: updatedRoadmap, updated_at: new Date().toISOString() })
+    .eq("id", input.roadmapId)
+    .eq("learner_id", input.learnerId);
+
+  if (updateError) {
+    throw new Error(`Could not update learner roadmap activity: ${updateError.message}`);
+  }
 }

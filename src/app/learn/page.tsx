@@ -2,9 +2,15 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { BookOpen } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getLearnerByAuthUserId, getLearnerRoadmaps, getSubmissionsByLearner } from "@/lib/supabase/admin";
-import { buildExecutionPlan, generateDailyActivities } from "@/lib/roadmaps/execution";
+import {
+  getLearnerByAuthUserId,
+  getLearnerRoadmaps,
+  getSubmissionsByLearner,
+  updateLearnerRoadmapActivityStatus,
+} from "@/lib/supabase/admin";
+import type { PersistedCareerRoadmap } from "@/lib/roadmaps/generate";
 import { getAdminUser, createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +19,16 @@ export const metadata: Metadata = {
   title: "Learning workspace",
   robots: { index: false, follow: false },
 };
+
+async function toggleActivityStatus(formData: FormData) {
+  "use server";
+  const learnerId = formData.get("learnerId") as string;
+  const roadmapId = formData.get("roadmapId") as string;
+  const activityId = formData.get("activityId") as string;
+  const status = formData.get("status") as "planned" | "in_progress" | "completed";
+  await updateLearnerRoadmapActivityStatus({ learnerId, roadmapId, activityId, status });
+  redirect("/learn");
+}
 
 export default async function LearnPage() {
   const supabase = await createSupabaseServerClient();
@@ -29,17 +45,21 @@ export default async function LearnPage() {
   const submissions = learner ? await getSubmissionsByLearner(learner.id) : [];
   const roadmaps = learner ? await getLearnerRoadmaps(learner.id) : [];
   const latestRoadmap = roadmaps[0];
-  const executionPlan = latestRoadmap ? buildExecutionPlan(latestRoadmap.roadmap) : null;
-  const dailyActivities = executionPlan ? generateDailyActivities(executionPlan) : [];
+  const persistedRoadmap = latestRoadmap
+    ? (latestRoadmap.roadmap as PersistedCareerRoadmap)
+    : null;
+  const dailyActivities = persistedRoadmap?.dailyActivities ?? [];
 
   return (
     <div className="container max-w-5xl py-10 sm:py-14">
       <div className="flex items-center gap-3">
         <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <BookOpen className="h-5 w-5" />
+          <BookOpen className="h-6 w-6" />
         </span>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Your learning workspace</h1>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            Your learning workspace
+          </h1>
           <p className="text-sm text-muted-foreground">Welcome to your Pathfinder learning space.</p>
         </div>
       </div>
@@ -73,34 +93,57 @@ export default async function LearnPage() {
                 ))}
               </div>
             ) : null}
-            {latestRoadmap ? (
+            {persistedRoadmap ? (
               <div className="space-y-2">
-                <p className="text-sm font-medium">Personalized roadmap</p>
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">Personalized roadmap</p>
+                  <Badge variant="outline">{persistedRoadmap.status}</Badge>
+                </div>
                 <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm">
-                  <p className="font-medium">{latestRoadmap.pathway_id}</p>
+                  <p className="font-medium">{persistedRoadmap.pathwayId}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {latestRoadmap.career_objective}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Status: {latestRoadmap.status}
+                    {persistedRoadmap.careerObjective}
                   </p>
                 </div>
-                {executionPlan ? (
-                  <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm">
-                    <p className="text-sm font-medium">Execution plan</p>
-                    {dailyActivities.length > 0 ? (
-                      <ul className="mt-2 space-y-1">
-                        {dailyActivities.map((activity) => (
-                          <li key={activity.id} className="text-xs text-muted-foreground">
-                            <span className="font-medium text-foreground">{activity.title}</span>
-                            {" · "}
-                            {activity.activityType}
-                            {" · "}
-                            ~{Math.round(activity.estimatedMinutes / 60)}h
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
+                {dailyActivities.length > 0 ? (
+                  <div className="mt-3">
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Daily execution
+                    </p>
+                    <ul className="mt-2 space-y-1">
+                      {dailyActivities.map((activity) => (
+                        <li key={activity.id} className="flex items-center gap-2 p-2 rounded-lg border border-white/10 bg-white/[0.02]">
+                          <form action={toggleActivityStatus} className="flex items-center gap-2 w-full">
+                            <input type="hidden" name="learnerId" value={learner?.id ?? ""} />
+                            <input type="hidden" name="roadmapId" value={persistedRoadmap.id} />
+                            <input type="hidden" name="activityId" value={activity.id} />
+                            <input
+                              type="hidden"
+                              name="status"
+                              value={
+                                activity.status === "completed"
+                                  ? "planned"
+                                  : "completed"
+                              }
+                            />
+                            <Button
+                              type="submit"
+                              variant={activity.status === "completed" ? "default" : "outline"}
+                              size="sm"
+                              className="flex-1 text-left text-xs font-normal"
+                            >
+                              {activity.status === "completed" ? "✔ Mark planned" : "✔ Mark complete"}
+                            </Button>
+                            <Badge variant="outline" className="text-xs">
+                              {activity.status}
+                            </Badge>
+                          </form>
+                          <span className="text-xs text-muted-foreground">
+                            {activity.activityType} · ~{Math.round(activity.estimatedMinutes / 60)}h
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 ) : null}
               </div>
