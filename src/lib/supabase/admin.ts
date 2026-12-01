@@ -786,3 +786,115 @@ export async function getLearnersForMentor(mentorId: string): Promise<MentoredLe
   }
   return result;
 }
+
+export interface DiscussionRecord {
+  id: string;
+  cohort_id: string | null;
+  pathway_id: string | null;
+  author_id: string | null;
+  title: string;
+  body: string;
+  visibility: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DiscussionCommentRecord {
+  id: string;
+  discussion_id: string;
+  author_id: string | null;
+  body: string;
+  created_at: string;
+}
+
+export async function createDiscussion(input: {
+  cohortId: string | null;
+  pathwayId: string | null;
+  authorId: string;
+  title: string;
+  body: string;
+  visibility: string;
+}): Promise<DiscussionRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("discussions")
+    .insert({
+      cohort_id: input.cohortId,
+      pathway_id: input.pathwayId,
+      author_id: input.authorId,
+      title: input.title,
+      body: input.body,
+      visibility: input.visibility,
+    })
+    .select(
+      "id, cohort_id, pathway_id, author_id, title, body, visibility, created_at, updated_at",
+    )
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Could not create discussion: ${error?.message ?? "unknown error"}`);
+  }
+  return data as unknown as DiscussionRecord;
+}
+
+export async function getDiscussions(cohortId?: string | null): Promise<DiscussionRecord[]> {
+  const supabase = getSupabaseAdmin();
+  let query = supabase
+    .from("discussions")
+    .select("id, cohort_id, pathway_id, author_id, title, body, visibility, created_at, updated_at")
+    .order("created_at", { ascending: false });
+
+  if (cohortId) {
+    query = query.eq("cohort_id", cohortId);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(`Could not load discussions: ${error.message}`);
+  return (data ?? []) as unknown as DiscussionRecord[];
+}
+
+export async function getDiscussionById(id: string): Promise<DiscussionRecord | null> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("discussions")
+    .select("id, cohort_id, pathway_id, author_id, title, body, visibility, created_at, updated_at")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error) throw new Error(`Could not load discussion: ${error.message}`);
+  return (data as unknown as DiscussionRecord | null) ?? null;
+}
+
+export async function addDiscussionComment(input: {
+  discussionId: string;
+  authorId: string;
+  body: string;
+}): Promise<DiscussionCommentRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("discussion_comments")
+    .insert({
+      discussion_id: input.discussionId,
+      author_id: input.authorId,
+      body: input.body,
+    })
+    .select("id, discussion_id, author_id, body, created_at")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Could not add comment: ${error?.message ?? "unknown error"}`);
+  }
+  return data as unknown as DiscussionCommentRecord;
+}
+
+export async function getDiscussionComments(discussionId: string): Promise<DiscussionCommentRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("discussion_comments")
+    .select("id, discussion_id, author_id, body, created_at")
+    .eq("discussion_id", discussionId)
+    .order("created_at", { ascending: true });
+
+  if (error) throw new Error(`Could not load comments: ${error.message}`);
+  return (data ?? []) as unknown as DiscussionCommentRecord[];
+}

@@ -494,3 +494,82 @@ create policy "Admins can manage mentor assignments"
   to authenticated
   using (public.is_admin())
   with check (public.is_admin());
+
+-- Peer collaboration (Pathfinder 2.0 — Milestone 7)
+-- Asynchronous discussions scoped to a cohort and/or pathway, with comments.
+-- Private should be the default; sharing is explicit. No real-time messaging.
+create table if not exists public.discussions (
+  id uuid primary key default gen_random_uuid(),
+  cohort_id text,
+  pathway_id text references public.pathways(id),
+  author_id uuid references auth.users(id) on delete set null,
+  title text not null check (char_length(trim(title)) between 2 and 200),
+  body text not null,
+  visibility text not null default 'cohort' check (visibility in ('public', 'cohort', 'private')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists discussions_cohort_id_idx
+  on public.discussions (cohort_id, created_at desc);
+create index if not exists discussions_pathway_id_idx
+  on public.discussions (pathway_id, created_at desc);
+
+alter table public.discussions enable row level security;
+
+drop policy if exists "Authenticated users can read public discussions" on public.discussions;
+create policy "Authenticated users can read public discussions"
+  on public.discussions for select
+  to authenticated
+  using (visibility = 'public' or author_id = auth.uid());
+
+drop policy if exists "Authenticated users can create discussions" on public.discussions;
+create policy "Authenticated users can create discussions"
+  on public.discussions for insert
+  to authenticated
+  with check (author_id = auth.uid());
+
+drop policy if exists "Authors can update own discussions" on public.discussions;
+create policy "Authors can update own discussions"
+  on public.discussions for update
+  to authenticated
+  using (author_id = auth.uid());
+
+drop policy if exists "Admins can manage discussions" on public.discussions;
+create policy "Admins can manage discussions"
+  on public.discussions for all
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+create table if not exists public.discussion_comments (
+  id uuid primary key default gen_random_uuid(),
+  discussion_id uuid not null references public.discussions(id) on delete cascade,
+  author_id uuid references auth.users(id) on delete set null,
+  body text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists discussion_comments_discussion_id_idx
+  on public.discussion_comments (discussion_id, created_at);
+
+alter table public.discussion_comments enable row level security;
+
+drop policy if exists "Authenticated users can read comments" on public.discussion_comments;
+create policy "Authenticated users can read comments"
+  on public.discussion_comments for select
+  to authenticated
+  using (true);
+
+drop policy if exists "Authenticated users can create comments" on public.discussion_comments;
+create policy "Authenticated users can create comments"
+  on public.discussion_comments for insert
+  to authenticated
+  with check (author_id = auth.uid());
+
+drop policy if exists "Admins can manage discussion comments" on public.discussion_comments;
+create policy "Admins can manage discussion comments"
+  on public.discussion_comments for all
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
