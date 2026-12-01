@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   AlertCircle,
+  ArrowLeftRight,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   Compass,
   LockKeyhole,
@@ -18,10 +20,46 @@ import { CopyLinkButton } from "@/components/results/copy-link-button";
 import {
   PATHWAY_BY_ID,
   PATHWAYS_REQUIRING_INTERPRETATION,
+  type PathwayId,
 } from "@/lib/assessment/pathways";
 import { rankPathways } from "@/lib/assessment/scoring";
 import { getSubmissionByToken } from "@/lib/supabase/admin";
-import { availabilityLabel, experienceLabel } from "@/lib/validation";
+import { availabilityLabel, experienceLabel, type ExperienceLevel } from "@/lib/validation";
+import { generateRoadmapFromAssessment } from "@/lib/roadmaps/generate";
+
+const COMPARISON_CRITERIA: { label: string; render: (id: PathwayId) => string }[] = [
+  {
+    label: "Typical responsibilities",
+    render: (id) => PATHWAY_BY_ID[id].responsibilities,
+  },
+  {
+    label: "Main technical activities",
+    render: (id) => PATHWAY_BY_ID[id].technicalActivities,
+  },
+  {
+    label: "Required foundations",
+    render: (id) => PATHWAY_BY_ID[id].foundations,
+  },
+  {
+    label: "Common tools",
+    render: (id) => PATHWAY_BY_ID[id].tools.join(", "),
+  },
+  {
+    label: "Mathematics / analytical emphasis",
+    render: (id) => PATHWAY_BY_ID[id].mathEmphasis,
+  },
+  {
+    label: "Example beginner project",
+    render: (id) => PATHWAY_BY_ID[id].beginnerProject,
+  },
+  {
+    label: "Related pathways",
+    render: (id) =>
+      PATHWAY_BY_ID[id].relatedPathways.length > 0
+        ? PATHWAY_BY_ID[id].relatedPathways.map((related) => PATHWAY_BY_ID[related].name).join(", ")
+        : "—",
+  },
+];
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +92,10 @@ export default async function ResultsPage({
   const topThree = result.leaders.length > 3 ? result.leaders : result.ranking.slice(0, 3);
   const leader = result.ranking[0];
   const participant = submission.participants;
+  const roadmap = generateRoadmapFromAssessment({
+    answers: submission.answers,
+    experienceLevel: (participant?.experience_level ?? "complete-beginner") as ExperienceLevel,
+  });
 
   return (
     <div className="container max-w-5xl py-10 sm:py-16">
@@ -156,6 +198,127 @@ export default async function ResultsPage({
             </Card>
           ))}
         </div>
+      </section>
+
+      <section className="mt-12" aria-labelledby="pathway-roadmap-heading">
+        <div className="mb-5 flex items-center gap-2">
+          <BookOpen className="h-5 w-5 text-primary" />
+          <h2 id="pathway-roadmap-heading" className="text-xl font-semibold tracking-tight sm:text-2xl">
+            Your pathway roadmap
+          </h2>
+        </div>
+        <Card className="card-surface">
+          <CardHeader>
+            <CardTitle className="text-lg">{PATHWAY_BY_ID[leader.id].name}</CardTitle>
+            <CardDescription>{PATHWAY_BY_ID[leader.id].focus}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div>
+              <p className="text-sm font-medium">Tools to learn</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {PATHWAY_BY_ID[leader.id].tools.map((tool) => (
+                  <Badge key={tool} variant="outline" className="font-normal">
+                    {tool}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-sm font-medium">What to learn</p>
+              <ul className="mt-2 list-inside list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                {PATHWAY_BY_ID[leader.id].learningGoals.map((goal) => (
+                  <li key={goal}>{goal}</li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <p className="text-sm font-medium">Capstone project</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                {PATHWAY_BY_ID[leader.id].capstoneProject}
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Aim for completion within about 2 months.
+              </p>
+            </div>
+            <div>
+              <p className="text-sm font-medium">Recommended resources</p>
+              <ul className="mt-2 list-inside list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                {PATHWAY_BY_ID[leader.id].recommendations.map((recommendation) => (
+                  <li key={recommendation}>{recommendation}</li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <p className="text-sm font-medium">Suggested roadmap milestones</p>
+              <div className="mt-3 space-y-3">
+                {roadmap.milestones.map((milestone) => (
+                  <div
+                    key={milestone.id}
+                    className="rounded-lg border border-white/10 bg-white/[0.02] p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-medium">{milestone.title}</p>
+                      <Badge variant="outline" className="font-normal">
+                        {milestone.estimatedHours}h estimated
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{milestone.description}</p>
+                    <ul className="mt-2 space-y-1">
+                      {milestone.activities.map((activity) => (
+                        <li key={activity.id} className="text-xs text-muted-foreground">
+                          <span className="font-medium text-foreground">{activity.title}</span>
+                          {" · "}
+                          {activity.activityType} · ~{Math.round(activity.estimatedMinutes / 60)}h
+                          {activity.required ? "" : " · optional"}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+
+      <section className="mt-12" aria-labelledby="pathway-comparison-heading">
+        <div className="mb-5 flex items-center gap-2">
+          <ArrowLeftRight className="h-5 w-5 text-primary" />
+          <h2 id="pathway-comparison-heading" className="text-xl font-semibold tracking-tight sm:text-2xl">
+            Compare pathways
+          </h2>
+        </div>
+        <Card className="card-surface overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead className="border-b border-white/10 bg-white/[0.03] text-xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th scope="col" className="px-5 py-3 font-medium">Criteria</th>
+                  {topThree.map((pathway) => (
+                    <th key={pathway.id} scope="col" className="px-5 py-3 font-medium">
+                      {pathway.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {COMPARISON_CRITERIA.map(({ label, render }) => (
+                  <tr
+                    key={label}
+                    className="border-b border-white/5 last:border-0 even:bg-white/[0.01]"
+                  >
+                    <td className="px-5 py-3 text-muted-foreground">{label}</td>
+                    {topThree.map((pathway) => (
+                      <td key={pathway.id} className="px-5 py-3">
+                        {render(pathway.id)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       </section>
 
       <section className="mt-10" aria-labelledby="first-project-heading">

@@ -189,3 +189,55 @@ on conflict (id) do update set
 -- Example administrator (replace with your own Auth user email):
 -- insert into public.admin_allowlist (email) values ('admin@example.com')
 --   on conflict (email) do nothing;
+
+-- Learner accounts (Pathfinder 2.0 — Workation Learning Hub) -------------------
+create table if not exists public.learners (
+  id uuid primary key default gen_random_uuid(),
+  auth_user_id uuid not null unique references auth.users(id) on delete cascade,
+  display_name text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.submissions
+  add column if not exists learner_id uuid references public.learners(id) on delete set null;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'submissions_learner_id_fkey'
+      and conrelid = 'public.submissions'::regclass
+  ) then
+    alter table public.submissions
+      add constraint submissions_learner_id_fkey
+        foreign key (learner_id) references public.learners(id) on delete set null;
+  end if;
+end
+$$;
+
+alter table public.learners enable row level security;
+
+-- Personalized learner roadmaps (Pathfinder 2.0 — Workation Learning Hub) ------
+-- The generated roadmap is stored as a snapshot so later template changes never
+-- silently alter an active learner's plan.
+create table if not exists public.learner_roadmaps (
+  id uuid primary key default gen_random_uuid(),
+  learner_id uuid not null references public.learners(id) on delete cascade,
+  pathway_id text not null references public.pathways(id),
+  career_objective text not null,
+  status text not null default 'draft' check (status in ('draft', 'active', 'completed')),
+  roadmap jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists learner_roadmaps_learner_id_idx
+  on public.learner_roadmaps (learner_id, status);
+
+alter table public.learner_roadmaps enable row level security;
+
+drop policy if exists "Admins can read learner roadmaps" on public.learner_roadmaps;
+create policy "Admins can read learner roadmaps"
+  on public.learner_roadmaps for select
+  to authenticated
+  using (public.is_admin());

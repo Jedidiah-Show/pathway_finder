@@ -18,10 +18,12 @@ import {
   AVAILABILITY_LEVELS,
   EXPERIENCE_LEVELS,
 } from "@/lib/validation";
+import { PATHWAYS } from "@/lib/assessment/pathways";
 
 export interface SubmissionRow {
   id: string;
   fullName: string;
+  learnerName: string | null;
   submittedAt: string;
   experience: string;
   availability: string;
@@ -35,9 +37,10 @@ export function SubmissionsTable({ rows }: { rows: SubmissionRow[] }) {
   const [query, setQuery] = useState("");
   const [experience, setExperience] = useState("all");
   const [availability, setAvailability] = useState("all");
+  const [pathway, setPathway] = useState("all");
   const [page, setPage] = useState(0);
 
-  useEffect(() => setPage(0), [query, experience, availability]);
+  useEffect(() => setPage(0), [query, experience, availability, pathway]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -50,17 +53,18 @@ export function SubmissionsTable({ rows }: { rows: SubmissionRow[] }) {
       return (
         matchesQuery &&
         (experience === "all" || row.experience === experience) &&
-        (availability === "all" || row.availability === availability)
+        (availability === "all" || row.availability === availability) &&
+        (pathway === "all" || row.topPathway === pathway)
       );
     });
-  }, [rows, query, experience, availability]);
+  }, [rows, query, experience, availability, pathway]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const visible = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
         <div className="relative">
           <Search className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
           <Input
@@ -97,6 +101,19 @@ export function SubmissionsTable({ rows }: { rows: SubmissionRow[] }) {
             ))}
           </SelectContent>
         </Select>
+        <Select value={pathway} onValueChange={setPathway}>
+          <SelectTrigger className="sm:w-56" aria-label="Filter by pathway">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All pathways</SelectItem>
+            {PATHWAYS.map((pathwayDefinition) => (
+              <SelectItem key={pathwayDefinition.id} value={pathwayDefinition.name}>
+                {pathwayDefinition.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <Card className="card-surface overflow-hidden">
@@ -127,6 +144,7 @@ export function SubmissionsTable({ rows }: { rows: SubmissionRow[] }) {
               <thead className="border-b border-white/10 bg-white/[0.03] text-xs uppercase tracking-wider text-muted-foreground">
                 <tr>
                   <th scope="col" className="px-4 py-3 font-medium">Participant</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Learner</th>
                   <th scope="col" className="px-4 py-3 font-medium">Submitted</th>
                   <th scope="col" className="px-4 py-3 font-medium">Experience</th>
                   <th scope="col" className="px-4 py-3 font-medium">Availability</th>
@@ -139,6 +157,13 @@ export function SubmissionsTable({ rows }: { rows: SubmissionRow[] }) {
                 {visible.map((row) => (
                   <tr key={row.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.03]">
                     <td className="px-4 py-3 font-medium">{row.fullName}</td>
+                  <td className="px-4 py-3">
+                    {row.learnerName ? (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        Learner: {row.learnerName}
+                      </span>
+                    ) : null}
+                  </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {new Date(row.submittedAt).toLocaleDateString(undefined, {
                         year: "numeric",

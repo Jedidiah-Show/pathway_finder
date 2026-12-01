@@ -3,12 +3,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { getServerEnv } from "@/lib/env";
 import type { AnswerMap } from "@/lib/assessment/scoring";
+import type { CareerRoadmap } from "@/lib/roadmaps/types";
 import type {
   Availability,
   ExperienceLevel,
   SubmissionInput,
 } from "@/lib/validation";
 import { rankPathways } from "@/lib/assessment/scoring";
+import { generateRoadmapFromAssessment } from "@/lib/roadmaps/generate";
 
 let adminClient: SupabaseClient | undefined;
 
@@ -29,6 +31,8 @@ export function getSupabaseAdmin(): SupabaseClient {
 export interface SubmissionRecord {
   id: string;
   participant_id: string;
+  assessment_version_id: string;
+  learner_id: string | null;
   result_token_hash: string;
   submission_fingerprint: string;
   answers: AnswerMap;
@@ -42,10 +46,22 @@ export interface SubmissionRecord {
     availability: string;
     created_at: string;
   } | null;
+  /**
+   * Populated by getAdminSnapshot for submissions linked to a learner account
+   * via an explicit learner_id. Null for anonymous-only submissions.
+   */
+  learner: LearnerRecord | null;
 }
 
 export const SUBMISSION_SELECT =
-  "id, participant_id, result_token_hash, submission_fingerprint, answers, scores, top_pathway_ids, created_at, participants ( id, full_name, experience_level, availability, created_at )";
+  "id, assessment_version_id, learner_id, participant_id, result_token_hash, submission_fingerprint, answers, scores, top_pathway_ids, created_at, participants ( id, full_name, experience_level, availability, created_at )";
+
+export interface LearnerRecord {
+  id: string;
+  auth_user_id: string;
+  display_name: string;
+  created_at: string;
+}
 
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -165,6 +181,7 @@ export interface AdminSnapshot {
   byExperience: Record<ExperienceLevel, number>;
   byAvailability: Record<Availability, number>;
   byFirstChoice: Record<string, number>;
+  byAssessmentVersion: Record<string, number>;
 }
 
 export async function getAdminSnapshot(): Promise<AdminSnapshot> {
@@ -192,6 +209,39 @@ export async function getAdminSnapshot(): Promise<AdminSnapshot> {
   const byExperience = {} as Record<ExperienceLevel, number>;
   const byAvailability = {} as Record<Availability, number>;
   const byFirstChoice: Record<string, number> = {};
+  const byAssessmentVersion: Record<string, number> = {};
+
+  const { data: assessmentVersions } = await supabase
+    .from("assessment_versions")
+    .select("id, version")
+    .order("created_at", { ascending: false });
+  const versionLabels = new Map<string, string>();
+  for (const version of assessmentVersions ?? []) {
+    versionLabels.set(version.id, version.version);
+  }
+
+  const linkedLearnerIds = [
+    ...new Set(
+      submissions.map((submission) => submission.learner_id).filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const learnersById = new Map<string, LearnerRecord>();
+  if (linkedLearnerIds.length > 0) {
+    const { data: learners, error: learnersError } = await supabase
+      .from("learners")
+      .select("id, auth_user_id, display_name, created_at")
+      .in("id", linkedLearnerIds);
+    if (learnersError) throw new Error(`Could not load learners: ${learnersError.message}`);
+    for (const learner of learners ?? []) {
+      learnersById.set(learner.id, learner);
+    }
+  }
+
+  for (const submission of submissions) {
+    if (submission.learner_id) {
+      submission.learner = learnersById.get(submission.learner_id) ?? null;
+    }
+  }
 
   for (const submission of submissions) {
     const participant = submission.participants;
@@ -203,6 +253,9 @@ export async function getAdminSnapshot(): Promise<AdminSnapshot> {
     }
     const first = submission.top_pathway_ids?.[0] ?? "unknown";
     byFirstChoice[first] = (byFirstChoice[first] ?? 0) + 1;
+    const versionId = submission.assessment_version_id;
+    const versionLabel = versionId ? versionLabels.get(versionId) ?? versionId : "unknown";
+    byAssessmentVersion[versionLabel] = (byAssessmentVersion[versionLabel] ?? 0) + 1;
   }
 
   return {
@@ -211,6 +264,7 @@ export async function getAdminSnapshot(): Promise<AdminSnapshot> {
     byExperience,
     byAvailability,
     byFirstChoice,
+    byAssessmentVersion,
   };
 }
 
@@ -237,4 +291,109 @@ export async function isAdminEmail(email: string | undefined | null): Promise<bo
 
   if (error) throw new Error(`Could not verify administrator: ${error.message}`);
   return Boolean(data);
+}
+
+export async function getLearnerByAuthUserId(authUserId: string): Promise<LearnerRecord | null> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("learners")
+    .select("id, auth_user_id, display_name, created_at")
+    .eq("auth_user_id", authUserId)
+    .maybeSingle();
+
+  if (error) throw new Error(`Could not load learner: ${error.message}`);
+  return (data as unknown as LearnerRecord | null) ?? null;
+}
+
+export async function getSubmissionsByLearner(learnerId: string): Promise<SubmissionRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("submissions")
+    .select(SUBMISSION_SELECT)
+    .eq("learner_id", learnerId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(`Could not load learner submissions: ${error.message}`);
+  return (data ?? []) as unknown as SubmissionRecord[];
+}
+
+export type LearnerRoadmapStatus = "draft" | "active" | "completed";
+
+export interface LearnerRoadmapRecord {
+  id: string;
+  learner_id: string;
+  pathway_id: string;
+  career_objective: string;
+  status: LearnerRoadmapStatus;
+  roadmap: CareerRoadmap;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function getLearnerRoadmaps(learnerId: string): Promise<LearnerRoadmapRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("learner_roadmaps")
+    .select(
+      "id, learner_id, pathway_id, career_objective, status, roadmap, created_at, updated_at",
+    )
+    .eq("learner_id", learnerId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(`Could not load learner roadmaps: ${error.message}`);
+  return (data ?? []) as unknown as LearnerRoadmapRecord[];
+}
+
+export async function createLearnerRoadmap(input: {
+  learnerId: string;
+  pathwayId: string;
+  careerObjective: string;
+  roadmap: CareerRoadmap;
+}): Promise<LearnerRoadmapRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("learner_roadmaps")
+    .insert({
+      learner_id: input.learnerId,
+      pathway_id: input.pathwayId,
+      career_objective: input.careerObjective,
+      status: "draft",
+      roadmap: input.roadmap,
+    })
+    .select(
+      "id, learner_id, pathway_id, career_objective, status, roadmap, created_at, updated_at",
+    )
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Could not save learner roadmap: ${error?.message ?? "unknown error"}`);
+  }
+  return data as unknown as LearnerRoadmapRecord;
+}
+
+/**
+ * Generate a personalised roadmap from an assessment submission and persist it
+ * for the learner it is linked to. This is the assessment -> roadmap assignment
+ * step of the Workation Learning Hub.
+ */
+export async function createLearnerRoadmapFromSubmission(input: {
+  learnerId: string;
+  submissionId: string;
+}): Promise<LearnerRoadmapRecord> {
+  const submission = await getSubmissionById(input.submissionId);
+  if (!submission) {
+    throw new Error("Submission not found.");
+  }
+
+  const roadmap = generateRoadmapFromAssessment({
+    answers: submission.answers,
+    experienceLevel: (submission.participants?.experience_level ?? "complete-beginner") as ExperienceLevel,
+  });
+
+  return createLearnerRoadmap({
+    learnerId: input.learnerId,
+    pathwayId: roadmap.pathwayId,
+    careerObjective: roadmap.careerObjective,
+    roadmap,
+  });
 }

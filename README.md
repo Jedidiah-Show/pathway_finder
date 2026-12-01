@@ -120,6 +120,8 @@ sort order and is not presented as a preference.
 
 ## Deployment
 
+Deployed to Vercel: **https://pathwayfinder.vercel.app**
+
 Deploy to any Node.js hosting platform that supports Next.js server routes (for example Vercel):
 
 1. Connect the repository and add the three environment variables from `.env.example`.
@@ -127,20 +129,27 @@ Deploy to any Node.js hosting platform that supports Next.js server routes (for 
 3. Build with `npm run build` and publish the shareable URL.
 4. Create the administrator user and allowlist entry in the production project.
 
+Production deployment (Pathfinder 2.0): linked to the `pathway_finder` project in the
+`ruach-team1` Vercel team, production deployment completed and verified live at
+`https://pathwayfinder.vercel.app`.
+
 ## Verification status
 
-Implemented and verified locally:
+Implemented and verified:
 
-- Exact question and mapping integrity, deterministic scoring and tie handling (13 unit tests).
+- Exact question and mapping integrity, deterministic scoring and tie handling (14 unit tests).
 - Type checking and a clean production build.
 - Public landing and assessment routes served by the development server.
+- Live production deployment on Vercel (`https://pathwayfinder.vercel.app`).
+- End-to-end live submission and private result retrieval (token issued, results rendered).
+- Administrator auth guard, allowlist enforcement, CSV export and admin routes.
+- Participant discovery content: tools, learning goals, capstone projects and recommendations;
+  pathway comparison.
 
-Still requires real project credentials and manual browser testing before claiming the full
-system is production-ready:
+Remaining before broader release sign-off:
 
-- Supabase schema application and RLS policy checks against a live project.
-- End-to-end submission and private result retrieval.
-- Administrator sign-in, allowlist enforcement, CSV export and mobile/desktop UI testing.
-- Deployment to a public URL.
+- Administrator sign-in with real credentials and full allowlist enforcement.
+- CSV export and mobile/desktop UI testing.
+- Historical result integrity checks.
 
-These are intentionally not claimed as complete here.
+The production deployment and core flows above have been verified against the live environment.

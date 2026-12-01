@@ -58,6 +58,7 @@ export default async function AdminDashboardPage() {
       availability: availabilityLabel(participant?.availability ?? ""),
       topPathway: firstId ? PATHWAY_BY_ID[firstId]?.name ?? firstId : "Unknown",
       topScore: firstId ? Number(submission.scores?.[firstId] ?? 0) : 0,
+      learnerName: submission.learner?.display_name ?? null,
     };
   });
 
@@ -144,6 +145,28 @@ export default async function AdminDashboardPage() {
                   value,
                 }))
                 .sort((a, b) => b.value - a.value)}
+              total={snapshot.total}
+            />
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="card-surface mt-4">
+        <CardHeader>
+          <CardTitle>Assessment version distribution</CardTitle>
+          <CardDescription>
+            Submissions grouped by the assessment version used at submission time.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {Object.keys(snapshot.byAssessmentVersion).length === 0 ? (
+            <EmptyState message="No assessment version data yet. Submissions will appear here." />
+          ) : (
+            <Breakdown
+              items={Object.entries(snapshot.byAssessmentVersion).map(([version, value]) => ({
+                label: version,
+                value,
+              }))}
               total={snapshot.total}
             />
           )}

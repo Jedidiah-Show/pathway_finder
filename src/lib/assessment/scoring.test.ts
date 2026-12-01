@@ -24,6 +24,20 @@ describe("assessment content", () => {
     expect(new Set(PATHWAY_IDS).size).toBe(13);
   });
 
+  it("gives every pathway tools, learning goals and a capstone project", () => {
+    for (const pathway of PATHWAYS) {
+      expect(pathway.tools.length).toBeGreaterThan(0);
+      expect(pathway.learningGoals.length).toBeGreaterThan(0);
+      expect(pathway.capstoneProject.length).toBeGreaterThan(0);
+      expect(pathway.recommendations.length).toBeGreaterThan(0);
+      expect(pathway.responsibilities.length).toBeGreaterThan(0);
+      expect(pathway.technicalActivities.length).toBeGreaterThan(0);
+      expect(pathway.foundations.length).toBeGreaterThan(0);
+      expect(pathway.mathEmphasis.length).toBeGreaterThan(0);
+      expect(pathway.relatedPathways.length).toBeGreaterThan(0);
+    }
+  });
+
   it("maps every question and answer to known pathways only", () => {
     for (const question of QUESTIONS) {
       const map = SCORING_MAP[question.id];
