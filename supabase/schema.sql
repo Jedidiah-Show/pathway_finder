@@ -309,3 +309,69 @@ create policy "Admins can read all evidence"
   on public.activity_evidence for select
   to authenticated
   using (public.is_admin());
+
+-- Learning journal (Pathfinder 2.0 — Milestone 4)
+-- Daily reflection / practice record tied to a learner (and optionally a day's
+-- activity). Private by default — per Goal D: "Learners can access their own
+-- private journals."
+create table if not exists public.journal_entries (
+  id uuid primary key default gen_random_uuid(),
+  learner_id uuid not null references public.learners(id) on delete cascade,
+  activity_id text,
+  entry_date date not null default current_date,
+  what_i_learned text,
+  what_i_practised text,
+  what_i_built text,
+  challenges text,
+  resolution text,
+  next_steps text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists journal_entries_learner_id_idx
+  on public.journal_entries (learner_id, entry_date desc);
+
+alter table public.journal_entries enable row level security;
+
+drop policy if exists "Learners can read own journal" on public.journal_entries;
+create policy "Learners can read own journal"
+  on public.journal_entries for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.learners l
+      where l.id = journal_entries.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Learners can insert own journal" on public.journal_entries;
+create policy "Learners can insert own journal"
+  on public.journal_entries for insert
+  to authenticated
+  with check (
+    exists (
+      select 1 from public.learners l
+      where l.id = journal_entries.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Learners can update own journal" on public.journal_entries;
+create policy "Learners can update own journal"
+  on public.journal_entries for update
+  to authenticated
+  using (
+    exists (
+      select 1 from public.learners l
+      where l.id = journal_entries.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Admins can read all journal entries" on public.journal_entries;
+create policy "Admins can read all journal entries"
+  on public.journal_entries for select
+  to authenticated
+  using (public.is_admin());

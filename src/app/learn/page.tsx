@@ -16,13 +16,16 @@ import {
 } from "@/components/ui/select";
 import {
   createEvidence,
+  createJournalEntry,
   getEvidenceForLearner,
+  getJournalEntriesForLearner,
   getLearnerByAuthUserId,
   getLearnerRoadmaps,
   getSubmissionsByLearner,
   updateLearnerRoadmapActivityStatus,
 } from "@/lib/supabase/admin";
 import type { EvidenceRecord } from "@/lib/supabase/admin";
+import type { JournalEntryRecord } from "@/lib/supabase/admin";
 import type { PersistedCareerRoadmap } from "@/lib/roadmaps/generate";
 import { calculateLearnerProgress } from "@/lib/progress/calculate";
 import { getAdminUser, createSupabaseServerClient } from "@/lib/supabase/server";
@@ -63,6 +66,31 @@ async function submitEvidence(formData: FormData) {
   redirect("/learn");
 }
 
+async function submitJournalEntry(formData: FormData) {
+  "use server";
+  const learnerId = formData.get("learnerId") as string;
+  const activityId = (formData.get("activityId") as string) || null;
+  const entryDate = formData.get("entryDate") as string;
+  const whatILearned = formData.get("whatILearned") as string | null;
+  const whatIPractised = formData.get("whatIPractised") as string | null;
+  const whatIBuilt = formData.get("whatIBuilt") as string | null;
+  const challenges = formData.get("challenges") as string | null;
+  const resolution = formData.get("resolution") as string | null;
+  const nextSteps = formData.get("nextSteps") as string | null;
+  await createJournalEntry({
+    learnerId,
+    activityId,
+    entryDate,
+    whatILearned,
+    whatIPractised,
+    whatIBuilt,
+    challenges,
+    resolution,
+    nextSteps,
+  });
+  redirect("/learn");
+}
+
 export default async function LearnPage() {
   const supabase = await createSupabaseServerClient();
   const {
@@ -85,6 +113,7 @@ export default async function LearnPage() {
   const progress =
     dailyActivities.length > 0 ? calculateLearnerProgress(dailyActivities) : null;
   const learnerEvidence = learner ? await getEvidenceForLearner(learner.id) : [];
+  const journalEntries = learner ? await getJournalEntriesForLearner(learner.id) : [];
 
   return (
     <div className="container max-w-5xl py-10 sm:py-14">
@@ -285,6 +314,165 @@ export default async function LearnPage() {
                         );
                       })}
                     </ul>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {learner ? (
+              <div className="mt-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">Daily journal</p>
+                  <Badge variant="outline">{journalEntries.length} entry
+                    {journalEntries.length === 1 ? "" : "s"}</Badge>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm">
+                  <form action={submitJournalEntry} className="space-y-2">
+                    <input type="hidden" name="learnerId" value={learner.id} />
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor="entryDate">Date</Label>
+                        <Input
+                          id="entryDate"
+                          name="entryDate"
+                          type="date"
+                          defaultValue={new Date().toISOString().slice(0, 10)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor="activityId">Activity (optional)</Label>
+                        <Select defaultValue="" name="activityId">
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue placeholder="None" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="">None</SelectItem>
+                            {dailyActivities.map((activity) => (
+                              <SelectItem key={activity.id} value={activity.id}>
+                                Week {activity.week}: {activity.title}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor="whatILearned">What I learned</Label>
+                        <textarea
+                          id="whatILearned"
+                          name="whatILearned"
+                          rows={2}
+                          className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor="whatIPractised">What I practised</Label>
+                        <textarea
+                          id="whatIPractised"
+                          name="whatIPractised"
+                          rows={2}
+                          className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor="whatIBuilt">What I built</Label>
+                        <textarea
+                          id="whatIBuilt"
+                          name="whatIBuilt"
+                          rows={2}
+                          className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="challenges">Challenges / blockers</Label>
+                      <textarea
+                        id="challenges"
+                        name="challenges"
+                        rows={2}
+                        className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="resolution">Resolution</Label>
+                      <textarea
+                        id="resolution"
+                        name="resolution"
+                        rows={2}
+                        className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="nextSteps">Next steps</Label>
+                      <textarea
+                        id="nextSteps"
+                        name="nextSteps"
+                        rows={2}
+                        className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                      />
+                    </div>
+                    <Button type="submit" className="w-full text-sm">
+                      Save journal entry
+                    </Button>
+                  </form>
+                </div>
+                {journalEntries.length > 0 ? (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Entries
+                    </p>
+                    {journalEntries.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="rounded-lg border border-white/10 bg-white/[0.02] p-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium">{entry.entry_date}</span>
+                          <span className="text-xs text-muted-foreground ml-auto">
+                            Activity {entry.activity_id ?? "—"}
+                          </span>
+                        </div>
+                        <div className="space-y-1 mt-1 text-sm text-muted-foreground">
+                          {entry.what_i_learned && (
+                            <div className="flex flex-col gap-1">
+                              <span className="font-semibold text-[10px] uppercase">Learned</span>
+                              <p>{entry.what_i_learned}</p>
+                            </div>
+                          )}
+                          {entry.what_i_practised && (
+                            <div className="flex flex-col gap-1">
+                              <span className="font-semibold text-[10px] uppercase">Practised</span>
+                              <p>{entry.what_i_practised}</p>
+                            </div>
+                          )}
+                          {entry.what_i_built && (
+                            <div className="flex flex-col gap-1">
+                              <span className="font-semibold text-[10px] uppercase">Built</span>
+                              <p>{entry.what_i_built}</p>
+                            </div>
+                          )}
+                          {entry.challenges && (
+                            <div className="flex flex-col gap-1">
+                              <span className="font-semibold text-[10px] uppercase">Challenges</span>
+                              <p>{entry.challenges}</p>
+                            </div>
+                          )}
+                          {entry.resolution && (
+                            <div className="flex flex-col gap-1">
+                              <span className="font-semibold text-[10px] uppercase">Resolution</span>
+                              <p>{entry.resolution}</p>
+                            </div>
+                          )}
+                          {entry.next_steps && (
+                            <div className="flex flex-col gap-1">
+                              <span className="font-semibold text-[10px] uppercase">Next steps</span>
+                              <p>{entry.next_steps}</p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : null}
               </div>

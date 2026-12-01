@@ -524,3 +524,68 @@ export async function getEvidenceForLearner(learnerId: string): Promise<Evidence
   if (error) throw new Error(`Could not load evidence: ${error.message}`);
   return (data ?? []) as unknown as EvidenceRecord[];
 }
+
+export interface JournalEntryRecord {
+  id: string;
+  learner_id: string;
+  activity_id: string | null;
+  entry_date: string;
+  what_i_learned: string | null;
+  what_i_practised: string | null;
+  what_i_built: string | null;
+  challenges: string | null;
+  resolution: string | null;
+  next_steps: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function createJournalEntry(input: {
+  learnerId: string;
+  activityId: string | null;
+  entryDate: string;
+  whatILearned: string | null;
+  whatIPractised: string | null;
+  whatIBuilt: string | null;
+  challenges: string | null;
+  resolution: string | null;
+  nextSteps: string | null;
+}): Promise<JournalEntryRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("journal_entries")
+    .insert({
+      learner_id: input.learnerId,
+      activity_id: input.activityId,
+      entry_date: input.entryDate,
+      what_i_learned: input.whatILearned,
+      what_i_practised: input.whatIPractised,
+      what_i_built: input.whatIBuilt,
+      challenges: input.challenges,
+      resolution: input.resolution,
+      next_steps: input.nextSteps,
+    })
+    .select(
+      "id, learner_id, activity_id, entry_date, what_i_learned, what_i_practised, what_i_built, challenges, resolution, next_steps, created_at, updated_at",
+    )
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Could not save journal entry: ${error?.message ?? "unknown error"}`);
+  }
+  return data as unknown as JournalEntryRecord;
+}
+
+export async function getJournalEntriesForLearner(learnerId: string): Promise<JournalEntryRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("journal_entries")
+    .select(
+      "id, learner_id, activity_id, entry_date, what_i_learned, what_i_practised, what_i_built, challenges, resolution, next_steps, created_at, updated_at",
+    )
+    .eq("learner_id", learnerId)
+    .order("entry_date", { ascending: false });
+
+  if (error) throw new Error(`Could not load journal entries: ${error.message}`);
+  return (data ?? []) as unknown as JournalEntryRecord[];
+}
