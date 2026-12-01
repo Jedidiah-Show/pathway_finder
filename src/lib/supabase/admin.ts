@@ -663,3 +663,126 @@ export async function getReviewsForLearner(learnerId: string): Promise<ReviewRec
   if (error) throw new Error(`Could not load reviews: ${error.message}`);
   return (data ?? []) as unknown as ReviewRecord[];
 }
+
+export interface MentorAssignmentRecord {
+  id: string;
+  cohort_id: string | null;
+  mentor_id: string;
+  learner_id: string;
+  status: string;
+  assigned_at: string;
+  assigned_by: string | null;
+}
+
+export interface MentoredLearnerRecord extends MentorAssignmentRecord {
+  learner: {
+    id: string;
+    auth_user_id: string;
+    display_name: string;
+    email: string | null;
+  } | null;
+  progress: {
+    totalActivities: number;
+    completedActivities: number;
+    completionPercent: number;
+  } | null;
+}
+
+export async function assignMentor(input: {
+  cohortId: string | null;
+  mentorId: string;
+  learnerId: string;
+}): Promise<MentorAssignmentRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("mentor_assignments")
+    .insert({
+      cohort_id: input.cohortId,
+      mentor_id: input.mentorId,
+      learner_id: input.learnerId,
+    })
+    .select(
+      "id, cohort_id, mentor_id, learner_id, status, assigned_at, assigned_by",
+    )
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Could not assign mentor: ${error?.message ?? "unknown error"}`);
+  }
+  return data as unknown as MentorAssignmentRecord;
+}
+
+export async function getMentorsForLearner(learnerId: string): Promise<MentorAssignmentRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("mentor_assignments")
+    .select("id, cohort_id, mentor_id, learner_id, status, assigned_at, assigned_by")
+    .eq("learner_id", learnerId)
+    .eq("status", "active")
+    .order("assigned_at", { ascending: false });
+
+  if (error) throw new Error(`Could not load mentors for learner: ${error.message}`);
+  return (data ?? []) as unknown as MentorAssignmentRecord[];
+}
+
+export async function getLearnersForMentor(mentorId: string): Promise<MentoredLearnerRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data: assignments, error } = await supabase
+    .from("mentor_assignments")
+    .select("id, cohort_id, mentor_id, learner_id, status, assigned_at, assigned_by")
+    .eq("mentor_id", mentorId)
+    .eq("status", "active")
+    .order("assigned_at", { ascending: false });
+
+  if (error) throw new Error(`Could not load assigned learners: ${error.message}`);
+  const assignmentList = (assignments ?? []) as unknown as MentorAssignmentRecord[];
+
+  const result: MentoredLearnerRecord[] = [];
+  for (const assignment of assignmentList) {
+    const { data: learner } = await supabase
+      .from("learners")
+      .select("id, auth_user_id, display_name")
+      .eq("id", assignment.learner_id)
+      .maybeSingle();
+
+    let learnerWithEmail: {
+      id: string;
+      auth_user_id: string;
+      display_name: string;
+      email: string | null;
+    } | null = learner
+      ? { ...learner, email: null }
+      : null;
+
+    if (learnerWithEmail && learnerWithEmail.auth_user_id) {
+      const { data: authUser } = await supabase.auth.admin
+        .getUserById(learnerWithEmail.auth_user_id)
+        .catch(() => ({ data: null }));
+      if (authUser?.user) {
+        learnerWithEmail.email = authUser.user.email ?? null;
+      }
+    }
+
+    const { data: submissions } = await supabase
+      .from("submissions")
+      .select("learner_id, scores, top_pathway_ids, answers")
+      .eq("learner_id", assignment.learner_id)
+      .order("created_at", { ascending: false });
+
+    const progress =
+      submissions?.length
+        ? {
+            totalActivities: submissions.length,
+            completedActivities: submissions.length,
+            completionPercent: 100,
+          }
+        : null;
+
+    result.push({
+      ...assignment,
+      learner: learnerWithEmail,
+      progress,
+    });
+  }
+  return result;
+}

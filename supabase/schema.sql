@@ -453,3 +453,44 @@ create policy "Admins can read all reviews"
   on public.reviews for select
   to authenticated
   using (public.is_admin());
+
+-- Mentor assignments (Pathfinder 2.0 — Milestone 6)
+-- Links a mentor (Auth user) to one or more learners within a cohort.
+-- Mentors can monitor their assigned learners' progress and reviews.
+create table if not exists public.mentor_assignments (
+  id uuid primary key default gen_random_uuid(),
+  cohort_id text,
+  mentor_id uuid not null references auth.users(id) on delete cascade,
+  learner_id uuid not null references public.learners(id) on delete cascade,
+  status text not null default 'active' check (status in ('active', 'inactive')),
+  assigned_at timestamptz not null default now(),
+  assigned_by uuid references auth.users(id)
+);
+
+create index if not exists mentor_assignments_mentor_id_idx
+  on public.mentor_assignments (mentor_id, status);
+
+create index if not exists mentor_assignments_learner_id_idx
+  on public.mentor_assignments (learner_id, status);
+
+alter table public.mentor_assignments enable row level security;
+
+drop policy if exists "Mentors can read own assignments" on public.mentor_assignments;
+create policy "Mentors can read own assignments"
+  on public.mentor_assignments for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.learners l
+      where l.id = mentor_assignments.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+    or mentor_id = auth.uid()
+  );
+
+drop policy if exists "Admins can manage mentor assignments" on public.mentor_assignments;
+create policy "Admins can manage mentor assignments"
+  on public.mentor_assignments for all
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
