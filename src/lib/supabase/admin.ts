@@ -589,3 +589,77 @@ export async function getJournalEntriesForLearner(learnerId: string): Promise<Jo
   if (error) throw new Error(`Could not load journal entries: ${error.message}`);
   return (data ?? []) as unknown as JournalEntryRecord[];
 }
+
+export interface ReviewRecord {
+  id: string;
+  learner_id: string;
+  activity_id: string | null;
+  review_type: string;
+  period_start: string | null;
+  period_end: string | null;
+  review_data: Record<string, unknown>;
+  strengths: string | null;
+  weaknesses: string | null;
+  blockers: string | null;
+  action_items: string | null;
+  overall_feedback: string | null;
+  status: string;
+  reviewer_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function createReview(input: {
+  learnerId: string;
+  activityId: string | null;
+  reviewType: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  reviewData: Record<string, unknown>;
+  strengths: string | null;
+  weaknesses: string | null;
+  blockers: string | null;
+  actionItems: string | null;
+  overallFeedback: string | null;
+}): Promise<ReviewRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("reviews")
+    .insert({
+      learner_id: input.learnerId,
+      activity_id: input.activityId,
+      review_type: input.reviewType,
+      period_start: input.periodStart,
+      period_end: input.periodEnd,
+      review_data: input.reviewData,
+      strengths: input.strengths,
+      weaknesses: input.weaknesses,
+      blockers: input.blockers,
+      action_items: input.actionItems,
+      overall_feedback: input.overallFeedback,
+      status: "draft",
+    })
+    .select(
+      "id, learner_id, activity_id, review_type, period_start, period_end, review_data, strengths, weaknesses, blockers, action_items, overall_feedback, status, reviewer_id, created_at, updated_at",
+    )
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Could not save review: ${error?.message ?? "unknown error"}`);
+  }
+  return data as unknown as ReviewRecord;
+}
+
+export async function getReviewsForLearner(learnerId: string): Promise<ReviewRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("reviews")
+    .select(
+      "id, learner_id, activity_id, review_type, period_start, period_end, review_data, strengths, weaknesses, blockers, action_items, overall_feedback, status, reviewer_id, created_at, updated_at",
+    )
+    .eq("learner_id", learnerId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(`Could not load reviews: ${error.message}`);
+  return (data ?? []) as unknown as ReviewRecord[];
+}

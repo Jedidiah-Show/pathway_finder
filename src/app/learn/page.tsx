@@ -17,10 +17,12 @@ import {
 import {
   createEvidence,
   createJournalEntry,
+  createReview,
   getEvidenceForLearner,
   getJournalEntriesForLearner,
   getLearnerByAuthUserId,
   getLearnerRoadmaps,
+  getReviewsForLearner,
   getSubmissionsByLearner,
   updateLearnerRoadmapActivityStatus,
 } from "@/lib/supabase/admin";
@@ -91,6 +93,34 @@ async function submitJournalEntry(formData: FormData) {
   redirect("/learn");
 }
 
+async function submitReview(formData: FormData) {
+  "use server";
+  const learnerId = formData.get("learnerId") as string;
+  const activityId = (formData.get("activityId") as string) || null;
+  const reviewType = (formData.get("reviewType") as string) || "daily_self_review";
+  const periodStart = formData.get("periodStart") as string | null;
+  const periodEnd = formData.get("periodEnd") as string | null;
+  const strengths = formData.get("strengths") as string | null;
+  const weaknesses = formData.get("weaknesses") as string | null;
+  const blockers = formData.get("blockers") as string | null;
+  const actionItems = formData.get("actionItems") as string | null;
+  const overallFeedback = formData.get("overallFeedback") as string | null;
+  await createReview({
+    learnerId,
+    activityId,
+    reviewType,
+    periodStart,
+    periodEnd,
+    reviewData: {},
+    strengths,
+    weaknesses,
+    blockers,
+    actionItems,
+    overallFeedback,
+  });
+  redirect("/learn");
+}
+
 export default async function LearnPage() {
   const supabase = await createSupabaseServerClient();
   const {
@@ -114,6 +144,7 @@ export default async function LearnPage() {
     dailyActivities.length > 0 ? calculateLearnerProgress(dailyActivities) : null;
   const learnerEvidence = learner ? await getEvidenceForLearner(learner.id) : [];
   const journalEntries = learner ? await getJournalEntriesForLearner(learner.id) : [];
+  const learnerReviews = learner ? await getReviewsForLearner(learner.id) : [];
 
   return (
     <div className="container max-w-5xl py-10 sm:py-14">
@@ -477,6 +508,182 @@ export default async function LearnPage() {
                 ) : null}
               </div>
             ) : null}
+              {learner ? (
+                <div className="mt-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium">Reviews</p>
+                    <Badge variant="outline">{learnerReviews.length} review
+                      {learnerReviews.length === 1 ? "" : "s"}</Badge>
+                  </div>
+                  <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm">
+                    <form action={submitReview} className="space-y-2">
+                      <input type="hidden" name="learnerId" value={learner.id} />
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor="reviewType">Type</Label>
+                          <Select defaultValue="daily_self_review" name="reviewType">
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="Daily self-review" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="daily_self_review">Daily self-review</SelectItem>
+                              <SelectItem value="weekly_self_review">Weekly self-review</SelectItem>
+                              <SelectItem value="monthly_review">Monthly review</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor="activityId">Activity (optional)</Label>
+                          <Select defaultValue="" name="activityId">
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="None" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="">None</SelectItem>
+                              {dailyActivities.map((activity) => (
+                                <SelectItem key={activity.id} value={activity.id}>
+                                  Week {activity.week}: {activity.title}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor="periodStart">Period start</Label>
+                          <Input
+                            id="periodStart"
+                            name="periodStart"
+                            type="date"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor="periodEnd">Period end</Label>
+                          <Input
+                            id="periodEnd"
+                            name="periodEnd"
+                            type="date"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor="strengths">Strengths</Label>
+                          <textarea
+                            id="strengths"
+                            name="strengths"
+                            rows={2}
+                            className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor="weaknesses">Weaknesses</Label>
+                          <textarea
+                            id="weaknesses"
+                            name="weaknesses"
+                            rows={2}
+                            className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor="blockers">Blockers</Label>
+                          <textarea
+                            id="blockers"
+                            name="blockers"
+                            rows={2}
+                            className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor="actionItems">Action items</Label>
+                        <textarea
+                          id="actionItems"
+                          name="actionItems"
+                          rows={2}
+                          className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor="overallFeedback">Overall feedback</Label>
+                        <textarea
+                          id="overallFeedback"
+                          name="overallFeedback"
+                          rows={2}
+                          className="h-16 text-xs rounded-md border border-white/10 bg-white/[0.02] focus:ring-2 focus:ring-primary p-2"
+                        />
+                      </div>
+                      <Button type="submit" className="w-full text-sm">
+                        Save review
+                      </Button>
+                    </form>
+                  </div>
+                  {learnerReviews.length > 0 ? (
+                    <div className="mt-3 space-y-2">
+                      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        Review history
+                      </p>
+                      {learnerReviews.map((review) => (
+                        <div
+                          key={review.id}
+                          className="rounded-lg border border-white/10 bg-white/[0.02] p-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium">{review.review_type}</span>
+                            <Badge variant="outline" className="text-xs">
+                              {review.status}
+                            </Badge>
+                          </div>
+                          <div className="space-y-1 mt-1 text-sm text-muted-foreground">
+                            {review.period_start && (
+                              <div className="flex items-center gap-1">
+                                <span className="font-semibold text-[10px] uppercase">Period</span>
+                                <p>
+                                  {review.period_start}
+                                  {review.period_end ? ` – ${review.period_end}` : ""}
+                                </p>
+                              </div>
+                            )}
+                            {review.strengths && (
+                              <div className="flex flex-col gap-1">
+                                <span className="font-semibold text-[10px] uppercase">Strengths</span>
+                                <p>{review.strengths}</p>
+                              </div>
+                            )}
+                            {review.weaknesses && (
+                              <div className="flex flex-col gap-1">
+                                <span className="font-semibold text-[10px] uppercase">Weaknesses</span>
+                                <p>{review.weaknesses}</p>
+                              </div>
+                            )}
+                            {review.blockers && (
+                              <div className="flex flex-col gap-1">
+                                <span className="font-semibold text-[10px] uppercase">Blockers</span>
+                                <p>{review.blockers}</p>
+                              </div>
+                            )}
+                            {review.action_items && (
+                              <div className="flex flex-col gap-1">
+                                <span className="font-semibold text-[10px] uppercase">Action items</span>
+                                <p>{review.action_items}</p>
+                              </div>
+                            )}
+                            {review.overall_feedback && (
+                              <div className="flex flex-col gap-1">
+                                <span className="font-semibold text-[10px] uppercase">Feedback</span>
+                                <p>{review.overall_feedback}</p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
           </CardContent>
         </Card>
       ) : (

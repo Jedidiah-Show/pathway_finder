@@ -375,3 +375,81 @@ create policy "Admins can read all journal entries"
   on public.journal_entries for select
   to authenticated
   using (public.is_admin());
+
+-- Reviews (Pathfinder 2.0 — Milestone 5)
+-- Structured learner self-reviews (daily/weekly/monthly) that reference actual
+-- work and evidence. Historical evaluations are preserved; reviews are never
+-- overwritten by subsequent evaluations.
+create table if not exists public.reviews (
+  id uuid primary key default gen_random_uuid(),
+  learner_id uuid not null references public.learners(id) on delete cascade,
+  activity_id text,
+  review_type text not null check (review_type in (
+    'daily_self_review',
+    'weekly_self_review',
+    'weekly_mentor_review',
+    'monthly_review',
+    'midpoint_review',
+    'final_review',
+    'peer_review'
+  )),
+  period_start date,
+  period_end date,
+  review_data jsonb not null default '{}'::jsonb,
+  strengths text,
+  weaknesses text,
+  blockers text,
+  action_items text,
+  overall_feedback text,
+  status text not null default 'draft' check (status in ('draft', 'submitted')),
+  reviewer_id uuid references auth.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists reviews_learner_id_idx
+  on public.reviews (learner_id, created_at desc);
+
+alter table public.reviews enable row level security;
+
+drop policy if exists "Learners can read own reviews" on public.reviews;
+create policy "Learners can read own reviews"
+  on public.reviews for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.learners l
+      where l.id = reviews.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Learners can insert own reviews" on public.reviews;
+create policy "Learners can insert own reviews"
+  on public.reviews for insert
+  to authenticated
+  with check (
+    exists (
+      select 1 from public.learners l
+      where l.id = reviews.learner_id
+        and l.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Learners can update own draft reviews" on public.reviews;
+create policy "Learners can update own draft reviews"
+  on public.reviews for update
+  to authenticated
+  using (
+    exists (
+      select 1 from public.learners l
+      where l.id = reviews.learner_id
+        and l.auth_user_id = auth.uid()
+    ) and status = 'draft'
+  );
+
+drop policy if exists "Admins can read all reviews" on public.reviews;
+create policy "Admins can read all reviews"
+  on public.reviews for select
+  to authenticated
+  using (public.is_admin());
