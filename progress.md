@@ -122,6 +122,18 @@ RLS, and authenticated assignment behavior still require direct verification.
 - CSV formula handling and report completeness.
 - Verified-competency workflow end to end.
 
+## Milestone 9 release hardening
+
+**Implemented:**
+- Submission endpoint has a five-request-per-minute IP window.
+- CSV exports prefix spreadsheet formula characters with a neutral apostrophe.
+- Production build, unit tests and TypeScript verification remain required gates.
+
+**Not yet verified:**
+- Distributed/multi-instance rate limiting.
+- Live authenticated RLS/mentor/admin integration.
+- Mobile browser testing and live migration parity.
+
 ---
 
 ## 0. Honest headline
