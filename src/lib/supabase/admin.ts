@@ -443,6 +443,51 @@ export async function getCohortMemberships(cohortId: string): Promise<CohortMemb
   }));
 }
 
+export interface CohortPerformanceSummary {
+  cohortId: string;
+  learnerCount: number;
+  roadmapCount: number;
+  interventionCount: number;
+}
+
+export async function getCohortPerformanceSummaries(): Promise<CohortPerformanceSummary[]> {
+  const supabase = getSupabaseAdmin();
+  const { data: cohorts, error: cohortsError } = await supabase
+    .from("cohorts")
+    .select("id")
+    .order("created_at", { ascending: false });
+  if (cohortsError) throw new Error(`Could not load cohorts: ${cohortsError.message}`);
+
+  const summaries: CohortPerformanceSummary[] = [];
+  for (const cohort of cohorts ?? []) {
+    const [{ data: memberships }, { data: roadmaps }, { data: actions }] = await Promise.all([
+      supabase
+        .from("cohort_memberships")
+        .select("learner_id")
+        .eq("cohort_id", cohort.id)
+        .eq("role", "learner")
+        .eq("status", "active"),
+      supabase
+        .from("learner_roadmaps")
+        .select("id")
+        .eq("cohort_id", cohort.id),
+      supabase
+        .from("improvement_actions")
+        .select("learner_id")
+        .eq("status", "pending"),
+    ]);
+    const learnerIds = new Set((memberships ?? []).map((item) => item.learner_id).filter(Boolean));
+    const actionLearnerIds = new Set((actions ?? []).map((item) => item.learner_id).filter(Boolean));
+    summaries.push({
+      cohortId: cohort.id,
+      learnerCount: learnerIds.size,
+      roadmapCount: (roadmaps ?? []).length,
+      interventionCount: [...learnerIds].filter((id) => actionLearnerIds.has(id)).length,
+    });
+  }
+  return summaries;
+}
+
 export async function listLearners(): Promise<LearnerRecord[]> {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
@@ -1692,4 +1737,54 @@ export async function getCompetenciesForLearner(learnerId: string): Promise<Comp
 
   if (error) throw new Error(`Could not load competency records: ${error.message}`);
   return (data ?? []) as unknown as CompetencyRecordRecord[];
+}
+
+export async function verifyCompetencyRecord(input: {
+  reviewerId: string;
+  competencyId: string;
+  learnerId: string;
+  status: "reviewed" | "verified" | "requires_improvement";
+}): Promise<CompetencyRecordRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data: assignment, error: assignmentError } = await supabase
+    .from("mentor_assignments")
+    .select("id")
+    .eq("mentor_id", input.reviewerId)
+    .eq("learner_id", input.learnerId)
+    .eq("status", "active")
+    .maybeSingle();
+  const admin = await isAdminEmail((await supabase.auth.admin.getUserById(input.reviewerId)).data.user?.email);
+  if (assignmentError) throw new Error(`Could not verify reviewer assignment: ${assignmentError.message}`);
+  if (!admin && !assignment) throw new Error("This reviewer is not assigned to the learner.");
+
+  const { data: competency, error: competencyError } = await supabase
+    .from("competency_records")
+    .select("id")
+    .eq("id", input.competencyId)
+    .eq("learner_id", input.learnerId)
+    .maybeSingle();
+  if (competencyError) throw new Error(`Could not verify competency record: ${competencyError.message}`);
+  if (!competency) throw new Error("Competency record not found.");
+
+  const { data, error } = await supabase
+    .from("competency_records")
+    .update({
+      assessment_status: input.status,
+      verified_by: input.reviewerId,
+      verified_at: input.status === "verified" ? new Date().toISOString() : null,
+    })
+    .eq("id", input.competencyId)
+    .eq("learner_id", input.learnerId)
+    .select("id, learner_id, pathway_id, competency_name, description, evidence_id, review_id, assessment_status, verified_by, verified_at, created_at")
+    .single();
+  if (error || !data) throw new Error(`Could not update competency: ${error?.message ?? "unknown error"}`);
+
+  await supabase.from("audit_logs").insert({
+    actor_id: input.reviewerId,
+    action: "competency_record_reviewed",
+    entity_type: "competency_record",
+    entity_id: input.competencyId,
+    metadata: { learner_id: input.learnerId, assessment_status: input.status },
+  });
+  return data as unknown as CompetencyRecordRecord;
 }

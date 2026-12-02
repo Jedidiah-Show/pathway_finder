@@ -13,7 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SubmissionsTable, type SubmissionRow } from "@/components/admin/submissions-table";
 import { PATHWAY_BY_ID, type PathwayId } from "@/lib/assessment/pathways";
-import { getAdminSnapshot } from "@/lib/supabase/admin";
+import {
+  getAdminSnapshot,
+  getCohortPerformanceSummaries,
+  getCohorts,
+  type CohortPerformanceSummary,
+  type CohortRecord,
+} from "@/lib/supabase/admin";
 import {
   AVAILABILITY_LEVELS,
   EXPERIENCE_LEVELS,
@@ -30,8 +36,14 @@ export const metadata: Metadata = {
 
 export default async function AdminDashboardPage() {
   let snapshot;
+  let cohorts: CohortRecord[] = [];
+  let cohortSummaries: CohortPerformanceSummary[] = [];
   try {
-    snapshot = await getAdminSnapshot();
+    [snapshot, cohorts, cohortSummaries] = await Promise.all([
+      getAdminSnapshot(),
+      getCohorts(),
+      getCohortPerformanceSummaries(),
+    ]);
   } catch (error) {
     console.error("Admin dashboard failed", error);
     return (
@@ -125,6 +137,32 @@ export default async function AdminDashboardPage() {
           value={Object.keys(snapshot.byFirstChoice).length}
         />
       </div>
+
+      {cohorts.length > 0 ? (
+        <Card className="card-surface mt-4">
+          <CardHeader>
+            <CardTitle>Cohort performance</CardTitle>
+            <CardDescription>Persisted membership, roadmap and intervention totals.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {cohorts.map((cohort) => {
+              const summary = cohortSummaries.find((item) => item.cohortId === cohort.id);
+              return (
+                <div key={cohort.id} className="rounded-lg border border-white/10 p-3 text-sm">
+                  <p className="font-medium">{cohort.name}</p>
+                  <div className="mt-2 flex justify-between text-xs text-muted-foreground">
+                    <span>{summary?.learnerCount ?? 0} learners</span>
+                    <span>{summary?.roadmapCount ?? 0} roadmaps</span>
+                  </div>
+                  <p className="mt-2 text-xs text-amber-300">
+                    {summary?.interventionCount ?? 0} requiring intervention
+                  </p>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card className="card-surface mt-4">
         <CardHeader>

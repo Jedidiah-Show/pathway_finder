@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Award } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { getCompetenciesForLearner, getLearnerByAuthUserId, getSubmissionsByLearner } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -34,6 +35,9 @@ export default async function PortfolioPage() {
             Demonstrated professional growth and career readiness.
           </p>
         </div>
+        <Button asChild variant="outline" size="sm" className="ml-auto">
+          <a href="/api/portfolio/export">Download portfolio CSV</a>
+        </Button>
       </div>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
@@ -65,11 +69,27 @@ export default async function PortfolioPage() {
           ) : (
             <ul className="space-y-2">
               {competencies.map((competency) => (
-                <li key={competency.id} className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] p-2 text-sm">
-                  <span className="font-medium">{competency.competency_name}</span>
-                  <Badge variant={competency.assessment_status === "verified" ? "default" : "outline"}>
-                    {competency.assessment_status}
-                  </Badge>
+                <li key={competency.id} className="flex flex-col gap-2 rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <span className="font-medium">{competency.competency_name}</span>
+                    {competency.description ? (
+                      <p className="mt-1 text-xs text-muted-foreground">{competency.description}</p>
+                    ) : null}
+                    {competency.verified_at ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Verified {new Date(competency.verified_at).toLocaleDateString()}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs text-muted-foreground">Evidence or reviewer verification not yet complete</p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {competency.evidence_id ? <Badge variant="outline">Evidence linked</Badge> : null}
+                    {competency.review_id ? <Badge variant="outline">Review linked</Badge> : null}
+                    <Badge variant={competency.assessment_status === "verified" ? "default" : "outline"}>
+                      {competency.assessment_status}
+                    </Badge>
+                  </div>
                 </li>
               ))}
             </ul>

@@ -98,7 +98,7 @@ RLS, and authenticated assignment behavior still require direct verification.
 
 ## Milestone 7 collaboration slice
 
-**Implemented, migration not yet applied:**
+**Implemented; migration confirmed applied:**
 - Ordered additive migration `0005_milestone7_team_projects.sql`.
 - Team project, member and milestone tables with RLS.
 - Collaboration page supports project creation and project inventory.
@@ -107,6 +107,20 @@ RLS, and authenticated assignment behavior still require direct verification.
 **Not yet verified:**
 - Migration 0005 application.
 - Cross-pathway membership and project milestone behavior.
+
+## Milestone 8 portfolio and reporting slice
+
+**Implemented, migration not yet applied:**
+- Evidence-linked competency records remain distinct from self-reported records.
+- Mentor/admin verification updates competency status, reviewer and timestamp.
+- `/portfolio` displays evidence/review linkage and verified timestamps.
+- Authenticated learners can download a portfolio CSV report.
+- `/admin` includes persisted cohort learner, roadmap and intervention summaries.
+
+**Not yet verified:**
+- Live cohort summary query results.
+- CSV formula handling and report completeness.
+- Verified-competency workflow end to end.
 
 ---
 
