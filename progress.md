@@ -134,6 +134,16 @@ RLS, and authenticated assignment behavior still require direct verification.
 - Live authenticated RLS/mentor/admin integration.
 - Mobile browser testing and live migration parity.
 
+**Verified in-session:**
+- `main` is pushed to `origin/main`.
+- Vercel production deployment is Ready.
+- Public `/` and `/assessment` routes return HTTP 200.
+- Production build compiled all application routes.
+
+**Still not verified:**
+- Authenticated multi-user journeys and runtime RLS.
+- Live Supabase migration parity beyond applied migration confirmations.
+
 ---
 
 ## 0. Honest headline
