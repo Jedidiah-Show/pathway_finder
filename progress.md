@@ -98,7 +98,7 @@ RLS, and authenticated assignment behavior still require direct verification.
 
 ## Milestone 7 collaboration slice
 
-**Implemented; migration confirmed applied:**
+**Implemented, migration not yet applied:**
 - Ordered additive migration `0005_milestone7_team_projects.sql`.
 - Team project, member and milestone tables with RLS.
 - Collaboration page supports project creation and project inventory.
