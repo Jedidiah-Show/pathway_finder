@@ -98,6 +98,35 @@ export const dailyExecutionSchema = z.object({
   evidenceReference: z.string().trim().max(500).optional().or(z.literal("")),
 });
 
+export const reviewSchema = z.object({
+  learnerId: z.string().uuid(),
+  activityId: z.string().max(200).optional().or(z.literal("")),
+  reviewType: z.enum([
+    "daily_self_review",
+    "weekly_self_review",
+    "weekly_mentor_review",
+    "monthly_review",
+    "midpoint_review",
+    "final_review",
+    "peer_review",
+  ]),
+  periodStart: z.string().date().optional().or(z.literal("")),
+  periodEnd: z.string().date().optional().or(z.literal("")),
+  strengths: z.string().trim().max(2000),
+  weaknesses: z.string().trim().max(2000),
+  blockers: z.string().trim().max(2000),
+  actionItems: z.string().trim().max(2000),
+  overallFeedback: z.string().trim().max(3000),
+});
+
+export const improvementActionSchema = z.object({
+  learnerId: z.string().uuid(),
+  reviewId: z.string().uuid().optional().or(z.literal("")),
+  title: z.string().trim().min(3).max(150),
+  description: z.string().trim().max(2000),
+  dueDate: z.string().date().optional().or(z.literal("")),
+});
+
 export const registrationSchema = z.object({
   fullName: z
     .string()

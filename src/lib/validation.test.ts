@@ -5,7 +5,9 @@ import {
   cohortMemberSchema,
   cohortSchema,
   dailyExecutionSchema,
+  improvementActionSchema,
   pathwaySelectionSchema,
+  reviewSchema,
   roadmapAssignmentSchema,
   roadmapTemplateSchema,
   submissionSchema,
@@ -160,6 +162,28 @@ describe("submission validation", () => {
         timeSpentMinutes: -1,
         workSummary: "",
         blockers: "",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates reviews and improvement actions", () => {
+    expect(
+      reviewSchema.safeParse({
+        learnerId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        reviewType: "weekly_mentor_review",
+        strengths: "Good consistency.",
+        weaknesses: "Needs stronger testing.",
+        blockers: "",
+        actionItems: "Add a test suite.",
+        overallFeedback: "Solid progress with a clear next step.",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      improvementActionSchema.safeParse({
+        learnerId: "not-a-uuid",
+        title: "x",
+        description: "",
       }).success,
     ).toBe(false);
   });

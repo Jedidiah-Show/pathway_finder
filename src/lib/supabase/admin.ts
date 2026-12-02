@@ -1085,6 +1085,50 @@ export async function getEvidenceForLearner(learnerId: string): Promise<Evidence
   return (data ?? []) as unknown as EvidenceRecord[];
 }
 
+export async function reviewEvidence(input: {
+  reviewerId: string;
+  evidenceId: string;
+  learnerId: string;
+  status: "reviewed" | "requires_improvement";
+}): Promise<EvidenceRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data: assignment, error: assignmentError } = await supabase
+    .from("mentor_assignments")
+    .select("id")
+    .eq("mentor_id", input.reviewerId)
+    .eq("learner_id", input.learnerId)
+    .eq("status", "active")
+    .maybeSingle();
+  const admin = await isAdminEmail((await supabase.auth.admin.getUserById(input.reviewerId)).data.user?.email);
+  if (assignmentError) throw new Error(`Could not verify reviewer assignment: ${assignmentError.message}`);
+  if (!admin && !assignment) throw new Error("This reviewer is not assigned to the learner.");
+
+  const { data, error } = await supabase
+    .from("activity_evidence")
+    .update({
+      review_status: input.status,
+      reviewed_by: input.reviewerId,
+      reviewed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.evidenceId)
+    .eq("learner_id", input.learnerId)
+    .select(
+      "id, learner_id, activity_id, evidence_type, title, description, external_url, storage_path, submitted_at, reviewed_at, reviewed_by, review_status, created_at, updated_at",
+    )
+    .single();
+  if (error || !data) throw new Error(`Could not review evidence: ${error?.message ?? "unknown error"}`);
+
+  await supabase.from("audit_logs").insert({
+    actor_id: input.reviewerId,
+    action: "activity_evidence_reviewed",
+    entity_type: "activity_evidence",
+    entity_id: input.evidenceId,
+    metadata: { learner_id: input.learnerId, review_status: input.status },
+  });
+  return data as unknown as EvidenceRecord;
+}
+
 export interface JournalEntryRecord {
   id: string;
   learner_id: string;
@@ -1197,7 +1241,7 @@ export async function createReview(input: {
       blockers: input.blockers,
       action_items: input.actionItems,
       overall_feedback: input.overallFeedback,
-      status: "draft",
+      status: "submitted",
     })
     .select(
       "id, learner_id, activity_id, review_type, period_start, period_end, review_data, strengths, weaknesses, blockers, action_items, overall_feedback, status, reviewer_id, created_at, updated_at",
@@ -1222,6 +1266,78 @@ export async function getReviewsForLearner(learnerId: string): Promise<ReviewRec
 
   if (error) throw new Error(`Could not load reviews: ${error.message}`);
   return (data ?? []) as unknown as ReviewRecord[];
+}
+
+export interface ImprovementActionRecord {
+  id: string;
+  learner_id: string;
+  review_id: string | null;
+  assigned_by: string | null;
+  title: string;
+  description: string | null;
+  due_date: string | null;
+  status: "pending" | "in_progress" | "completed" | "cancelled";
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function createImprovementAction(input: {
+  learnerId: string;
+  reviewId: string | null;
+  assignedBy: string;
+  title: string;
+  description: string;
+  dueDate: string | null;
+}): Promise<ImprovementActionRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data: assignment, error: assignmentError } = await supabase
+    .from("mentor_assignments")
+    .select("id")
+    .eq("mentor_id", input.assignedBy)
+    .eq("learner_id", input.learnerId)
+    .eq("status", "active")
+    .maybeSingle();
+  const admin = await isAdminEmail((await supabase.auth.admin.getUserById(input.assignedBy)).data.user?.email);
+  if (assignmentError) throw new Error(`Could not verify mentor assignment: ${assignmentError.message}`);
+  if (!admin && !assignment) throw new Error("This mentor is not assigned to the learner.");
+
+  if (input.reviewId) {
+    const { data: review, error: reviewError } = await supabase
+      .from("reviews")
+      .select("id")
+      .eq("id", input.reviewId)
+      .eq("learner_id", input.learnerId)
+      .maybeSingle();
+    if (reviewError) throw new Error(`Could not verify review: ${reviewError.message}`);
+    if (!review) throw new Error("Review not found for this learner.");
+  }
+
+  const { data, error } = await supabase
+    .from("improvement_actions")
+    .insert({
+      learner_id: input.learnerId,
+      review_id: input.reviewId,
+      assigned_by: input.assignedBy,
+      title: input.title,
+      description: input.description || null,
+      due_date: input.dueDate,
+    })
+    .select("id, learner_id, review_id, assigned_by, title, description, due_date, status, completed_at, created_at, updated_at")
+    .single();
+  if (error || !data) throw new Error(`Could not save improvement action: ${error?.message ?? "unknown error"}`);
+  return data as unknown as ImprovementActionRecord;
+}
+
+export async function getImprovementActionsForLearner(learnerId: string): Promise<ImprovementActionRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("improvement_actions")
+    .select("id, learner_id, review_id, assigned_by, title, description, due_date, status, completed_at, created_at, updated_at")
+    .eq("learner_id", learnerId)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(`Could not load improvement actions: ${error.message}`);
+  return (data ?? []) as unknown as ImprovementActionRecord[];
 }
 
 export interface MentorAssignmentRecord {

@@ -82,6 +82,20 @@ RLS, and authenticated assignment behavior still require direct verification.
 - Execution RLS and duplicate/race behavior.
 - Separate rescheduling, due dates, and completion-criteria workflows.
 
+## Milestone 5/6 review and mentorship slice
+
+**Implemented; migration confirmed applied:**
+- Ordered additive migration `0004_milestone5_6_reviews_mentorship.sql`.
+- `improvement_actions` table with learner, mentor/admin assignment, and due-date
+  tracking.
+- Mentor action creation rejects learners outside active mentor assignments.
+- Review creation submits structured learner reviews instead of leaving drafts.
+- Review and improvement-action inputs use Zod validation.
+
+**Not yet verified:**
+- Live migration/schema parity.
+- Mentor review and RLS behavior.
+
 ---
 
 ## 0. Honest headline

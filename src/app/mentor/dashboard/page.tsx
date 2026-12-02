@@ -5,14 +5,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { calculateLearnerProgress } from "@/lib/progress/calculate";
 import { type DailyActivity } from "@/lib/roadmaps/execution";
 import {
+  createImprovementAction,
+  getEvidenceForLearner,
   getLearnerByAuthUserId,
   getLearnerRoadmaps,
   getSubmissionsByLearner,
+  reviewEvidence,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient, getAdminUser } from "@/lib/supabase/server";
+import { improvementActionSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +35,53 @@ async function isMentor(supabase: Awaited<ReturnType<typeof createSupabaseServer
     .eq("status", "active")
     .maybeSingle();
   return Boolean(data);
+}
+
+async function createAction(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/admin/login");
+
+  const parsed = improvementActionSchema.safeParse({
+    learnerId: formData.get("learnerId"),
+    reviewId: formData.get("reviewId") ?? "",
+    title: formData.get("title"),
+    description: formData.get("description") ?? "",
+    dueDate: formData.get("dueDate") ?? "",
+  });
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid improvement action.");
+
+  await createImprovementAction({
+    learnerId: parsed.data.learnerId,
+    reviewId: parsed.data.reviewId || null,
+    assignedBy: user.id,
+    title: parsed.data.title,
+    description: parsed.data.description,
+    dueDate: parsed.data.dueDate || null,
+  });
+  redirect("/mentor/dashboard");
+}
+
+async function reviewEvidenceAction(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/admin/login");
+
+  const evidenceId = String(formData.get("evidenceId") ?? "");
+  const learnerId = String(formData.get("learnerId") ?? "");
+  const status = String(formData.get("status") ?? "");
+  if (!evidenceId || !learnerId || !["reviewed", "requires_improvement"].includes(status)) {
+    throw new Error("Invalid evidence review.");
+  }
+  await reviewEvidence({
+    reviewerId: user.id,
+    evidenceId,
+    learnerId,
+    status: status as "reviewed" | "requires_improvement",
+  });
+  redirect("/mentor/dashboard");
 }
 
 export default async function MentorDashboardPage() {
@@ -71,6 +124,7 @@ export default async function MentorDashboardPage() {
     email: string | null;
     submissionCount: number;
     completionPercent: number;
+    evidence: Awaited<ReturnType<typeof getEvidenceForLearner>>;
   }> = [];
 
   for (const assignment of assignments ?? []) {
@@ -97,6 +151,7 @@ export default async function MentorDashboardPage() {
     const dailyActivities = (persistedRoadmap?.dailyActivities ?? []) as DailyActivity[];
     const progress =
       dailyActivities.length > 0 ? calculateLearnerProgress(dailyActivities) : null;
+    const evidence = await getEvidenceForLearner(assignment.learner_id);
 
     learners.push({
       id: learner?.id ?? assignment.learner_id,
@@ -104,6 +159,7 @@ export default async function MentorDashboardPage() {
       email,
       submissionCount: submissions.length,
       completionPercent: progress?.completionPercent ?? 0,
+      evidence,
     });
   }
 
@@ -158,6 +214,70 @@ export default async function MentorDashboardPage() {
                 <p className="text-xs text-muted-foreground">
                   Execution progress
                 </p>
+                {learner.evidence.length > 0 ? (
+                  <div className="space-y-2 rounded-lg border border-white/10 p-3">
+                    <p className="text-sm font-medium">Submitted evidence</p>
+                    {learner.evidence.map((item) => (
+                      <div key={item.id} className="flex flex-col gap-2 border-t border-white/10 pt-2 first:border-0 first:pt-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <a
+                            href={item.external_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-sm text-primary underline"
+                          >
+                            {item.title}
+                          </a>
+                          <Badge variant="outline">{item.review_status}</Badge>
+                        </div>
+                        {item.review_status === "pending" ? (
+                          <form action={reviewEvidenceAction} className="flex gap-2">
+                            <input type="hidden" name="evidenceId" value={item.id} />
+                            <input type="hidden" name="learnerId" value={learner.id} />
+                            <Button type="submit" name="status" value="reviewed" size="sm" variant="outline">
+                              Mark reviewed
+                            </Button>
+                            <Button type="submit" name="status" value="requires_improvement" size="sm" variant="outline">
+                              Needs improvement
+                            </Button>
+                          </form>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                <form action={createAction} className="grid gap-2 rounded-lg border border-white/10 p-3 sm:grid-cols-2">
+                  <input type="hidden" name="learnerId" value={learner.id} />
+                  <div className="space-y-1">
+                    <Label htmlFor={`action-title-${learner.id}`}>Improvement action</Label>
+                    <Input
+                      id={`action-title-${learner.id}`}
+                      name="title"
+                      required
+                      minLength={3}
+                      maxLength={150}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor={`action-due-${learner.id}`}>Due date</Label>
+                    <Input
+                      id={`action-due-${learner.id}`}
+                      name="dueDate"
+                      type="date"
+                    />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label htmlFor={`action-description-${learner.id}`}>Description</Label>
+                    <Input
+                      id={`action-description-${learner.id}`}
+                      name="description"
+                      maxLength={2000}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Button type="submit" size="sm" variant="outline">Assign action</Button>
+                  </div>
+                </form>
               </CardContent>
             </Card>
           ))}
