@@ -310,6 +310,31 @@ export async function getLearnerByAuthUserId(authUserId: string): Promise<Learne
   return (data as unknown as LearnerRecord | null) ?? null;
 }
 
+/**
+ * Ensure an authenticated user has a learner profile. Creates a minimal
+ * `learners` row if one does not exist. This NEVER grants admin or mentor
+ * roles (admin is a separate `admin_allowlist`; mentors are separate
+ * `mentor_assignments`) and never grants itself privileges.
+ */
+export async function ensureLearner(
+  authUserId: string,
+  email: string | null,
+): Promise<LearnerRecord | null> {
+  const existing = await getLearnerByAuthUserId(authUserId);
+  if (existing) return existing;
+
+  const supabase = getSupabaseAdmin();
+  const displayName = (email?.split("@")[0]?.trim() || "Learner").slice(0, 100);
+  const { data, error } = await supabase
+    .from("learners")
+    .insert({ auth_user_id: authUserId, display_name: displayName })
+    .select("id, auth_user_id, display_name, created_at")
+    .single();
+
+  if (error) throw new Error(`Could not provision learner: ${error.message}`);
+  return (data as unknown as LearnerRecord | null) ?? null;
+}
+
 export async function getSubmissionsByLearner(learnerId: string): Promise<SubmissionRecord[]> {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase

@@ -18,9 +18,9 @@ import {
   createEvidence,
   createJournalEntry,
   createReview,
+  ensureLearner,
   getEvidenceForLearner,
   getJournalEntriesForLearner,
-  getLearnerByAuthUserId,
   getLearnerRoadmaps,
   getReviewsForLearner,
   getSubmissionsByLearner,
@@ -38,6 +38,14 @@ export const metadata: Metadata = {
   title: "Learning workspace",
   robots: { index: false, follow: false },
 };
+
+async function safeFetch<T>(fn: () => Promise<T[]>, fallback: T[] = []): Promise<T[]> {
+  try {
+    return await fn();
+  } catch {
+    return fallback;
+  }
+}
 
 async function toggleActivityStatus(formData: FormData) {
   "use server";
@@ -127,14 +135,14 @@ export default async function LearnPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) redirect("/admin/login");
+  if (!user) redirect("/login");
 
   const adminUser = await getAdminUser();
   if (adminUser) redirect("/admin");
 
-  const learner = await getLearnerByAuthUserId(user.id);
+  const learner = await ensureLearner(user.id, user.email ?? null);
   const submissions = learner ? await getSubmissionsByLearner(learner.id) : [];
-  const roadmaps = learner ? await getLearnerRoadmaps(learner.id) : [];
+  const roadmaps = learner ? await safeFetch(() => getLearnerRoadmaps(learner.id)) : [];
   const latestRoadmap = roadmaps[0];
   const persistedRoadmap = latestRoadmap
     ? (latestRoadmap.roadmap as PersistedCareerRoadmap)
@@ -142,9 +150,9 @@ export default async function LearnPage() {
   const dailyActivities = persistedRoadmap?.dailyActivities ?? [];
   const progress =
     dailyActivities.length > 0 ? calculateLearnerProgress(dailyActivities) : null;
-  const learnerEvidence = learner ? await getEvidenceForLearner(learner.id) : [];
-  const journalEntries = learner ? await getJournalEntriesForLearner(learner.id) : [];
-  const learnerReviews = learner ? await getReviewsForLearner(learner.id) : [];
+  const learnerEvidence = learner ? await safeFetch(() => getEvidenceForLearner(learner.id)) : [];
+  const journalEntries = learner ? await safeFetch(() => getJournalEntriesForLearner(learner.id)) : [];
+  const learnerReviews = learner ? await safeFetch(() => getReviewsForLearner(learner.id)) : [];
 
   return (
     <div className="container max-w-5xl py-10 sm:py-14">
