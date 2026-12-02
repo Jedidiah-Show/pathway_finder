@@ -30,7 +30,7 @@ import type { EvidenceRecord } from "@/lib/supabase/admin";
 import type { JournalEntryRecord } from "@/lib/supabase/admin";
 import type { PersistedCareerRoadmap } from "@/lib/roadmaps/generate";
 import { calculateLearnerProgress } from "@/lib/progress/calculate";
-import { getAdminUser, createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -137,8 +137,6 @@ export default async function LearnPage() {
 
   if (!user) redirect("/login");
 
-  const adminUser = await getAdminUser();
-  if (adminUser) redirect("/admin");
 
   const learner = await ensureLearner(user.id, user.email ?? null);
   const submissions = learner ? await getSubmissionsByLearner(learner.id) : [];
