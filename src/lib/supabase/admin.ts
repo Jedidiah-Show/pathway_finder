@@ -1483,6 +1483,67 @@ export interface DiscussionCommentRecord {
   created_at: string;
 }
 
+export interface TeamProjectRecord {
+  id: string;
+  cohort_id: string | null;
+  title: string;
+  description: string | null;
+  objectives: string | null;
+  status: "planned" | "active" | "completed" | "archived";
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function createTeamProject(input: {
+  cohortId: string | null;
+  title: string;
+  description: string;
+  objectives: string;
+  createdBy: string;
+}): Promise<TeamProjectRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("team_projects")
+    .insert({
+      cohort_id: input.cohortId,
+      title: input.title,
+      description: input.description || null,
+      objectives: input.objectives || null,
+      status: "planned",
+      created_by: input.createdBy,
+    })
+    .select("id, cohort_id, title, description, objectives, status, created_by, created_at, updated_at")
+    .single();
+  if (error || !data) throw new Error(`Could not create team project: ${error?.message ?? "unknown error"}`);
+
+  await supabase.from("team_project_members").insert({
+    project_id: data.id,
+    user_id: input.createdBy,
+    responsibility: "Project creator",
+  });
+  await supabase.from("audit_logs").insert({
+    actor_id: input.createdBy,
+    action: "team_project_created",
+    entity_type: "team_project",
+    entity_id: data.id,
+    metadata: { cohort_id: input.cohortId, title: input.title },
+  });
+  return data as unknown as TeamProjectRecord;
+}
+
+export async function getTeamProjects(cohortId?: string): Promise<TeamProjectRecord[]> {
+  const supabase = getSupabaseAdmin();
+  let query = supabase
+    .from("team_projects")
+    .select("id, cohort_id, title, description, objectives, status, created_by, created_at, updated_at")
+    .order("created_at", { ascending: false });
+  if (cohortId) query = query.eq("cohort_id", cohortId);
+  const { data, error } = await query;
+  if (error) throw new Error(`Could not load team projects: ${error.message}`);
+  return (data ?? []) as unknown as TeamProjectRecord[];
+}
+
 export async function createDiscussion(input: {
   cohortId: string | null;
   pathwayId: string | null;

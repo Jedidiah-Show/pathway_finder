@@ -127,6 +127,12 @@ export const improvementActionSchema = z.object({
   dueDate: z.string().date().optional().or(z.literal("")),
 });
 
+export const teamProjectSchema = z.object({
+  title: z.string().trim().min(2).max(150),
+  description: z.string().trim().max(1000),
+  objectives: z.string().trim().max(2000),
+});
+
 export const registrationSchema = z.object({
   fullName: z
     .string()

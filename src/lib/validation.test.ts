@@ -11,6 +11,7 @@ import {
   roadmapAssignmentSchema,
   roadmapTemplateSchema,
   submissionSchema,
+  teamProjectSchema,
 } from "./validation";
 
 describe("submission validation", () => {
@@ -185,6 +186,19 @@ describe("submission validation", () => {
         title: "x",
         description: "",
       }).success,
+    ).toBe(false);
+  });
+
+  it("validates team project inputs", () => {
+    expect(
+      teamProjectSchema.safeParse({
+        title: "Cross-pathway product",
+        description: "Build a complete application.",
+        objectives: "Ship frontend, backend and deployment.",
+      }).success,
+    ).toBe(true);
+    expect(
+      teamProjectSchema.safeParse({ title: "A", description: "", objectives: "" }).success,
     ).toBe(false);
   });
 });

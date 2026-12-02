@@ -6,7 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { addDiscussionComment, createDiscussion, getDiscussionComments, getDiscussions } from "@/lib/supabase/admin";
+import {
+  addDiscussionComment,
+  createDiscussion,
+  createTeamProject,
+  type TeamProjectRecord,
+  getDiscussionComments,
+  getDiscussions,
+  getTeamProjects,
+} from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -46,12 +54,37 @@ async function addCommentAction(formData: FormData) {
   redirect("/collaboration");
 }
 
+async function createProjectAction(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/admin/login");
+  const title = String(formData.get("title") ?? "").trim();
+  const description = String(formData.get("description") ?? "").trim();
+  const objectives = String(formData.get("objectives") ?? "").trim();
+  if (title.length < 2 || title.length > 150) throw new Error("Project title must be between 2 and 150 characters.");
+  await createTeamProject({
+    cohortId: null,
+    title,
+    description,
+    objectives,
+    createdBy: user.id,
+  });
+  redirect("/collaboration");
+}
+
 export default async function CollaborationPage() {
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/admin/login");
 
   const discussions = await getDiscussions();
+  let teamProjects: TeamProjectRecord[] = [];
+  try {
+    teamProjects = await getTeamProjects();
+  } catch (error) {
+    console.error("Team projects unavailable", error);
+  }
   const commentsByDiscussion = new Map<string, Awaited<ReturnType<typeof getDiscussionComments>>>();
   for (const discussion of discussions) {
     commentsByDiscussion.set(discussion.id, await getDiscussionComments(discussion.id));
@@ -139,6 +172,55 @@ export default async function CollaborationPage() {
 
       <div className="mt-8 text-xs text-muted-foreground flex items-center gap-1">
         <MessageSquare className="h-3 w-3" /> Comments are added by learners and mentors.
+      </div>
+
+      <Card className="card-surface mt-8">
+        <CardHeader>
+          <CardTitle className="text-sm">Create a team project</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form action={createProjectAction} className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="project-title">Project title</Label>
+              <Input id="project-title" name="title" required minLength={2} maxLength={150} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="project-description">Description</Label>
+              <Input id="project-description" name="description" maxLength={1000} />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="project-objectives">Objectives</Label>
+              <Input id="project-objectives" name="objectives" maxLength={2000} />
+            </div>
+            <div className="sm:col-span-2">
+              <Button type="submit" size="sm">Create project</Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <div className="mt-6 space-y-3">
+        <p className="text-sm font-medium">Team projects</p>
+        {teamProjects.length === 0 ? (
+          <Card className="card-surface">
+            <CardContent className="py-8 text-center text-sm text-muted-foreground">
+              No team projects yet.
+            </CardContent>
+          </Card>
+        ) : teamProjects.map((project) => (
+          <Card key={project.id} className="card-surface">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-3">
+                <CardTitle className="text-sm">{project.title}</CardTitle>
+                <Badge variant="outline">{project.status}</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm text-muted-foreground">
+              {project.description ? <p>{project.description}</p> : null}
+              {project.objectives ? <p>{project.objectives}</p> : null}
+            </CardContent>
+          </Card>
+        ))}
       </div>
     </div>
   );

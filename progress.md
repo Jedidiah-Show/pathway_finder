@@ -96,6 +96,18 @@ RLS, and authenticated assignment behavior still require direct verification.
 - Live migration/schema parity.
 - Mentor review and RLS behavior.
 
+## Milestone 7 collaboration slice
+
+**Implemented; migration confirmed applied:**
+- Ordered additive migration `0005_milestone7_team_projects.sql`.
+- Team project, member and milestone tables with RLS.
+- Collaboration page supports project creation and project inventory.
+- Existing asynchronous discussion/comment flow remains intact.
+
+**Not yet verified:**
+- Migration 0005 application.
+- Cross-pathway membership and project milestone behavior.
+
 ---
 
 ## 0. Honest headline
