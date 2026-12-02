@@ -82,3 +82,23 @@ create policy "Learners can insert own confirmation" on public.learner_pathways 
   with check (exists (select 1 from public.learners l where l.id = learner_pathways.learner_id and l.auth_user_id = auth.uid()));
 drop policy if exists "Admins can manage learner pathways" on public.learner_pathways;
 create policy "Admins can manage learner pathways" on public.learner_pathways for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- Assessment result claims ----------------------------------------------------
+create table if not exists public.assessment_result_claims (
+  id uuid primary key default gen_random_uuid(),
+  submission_id uuid not null references public.submissions(id) on delete cascade,
+  learner_id uuid not null references public.learners(id) on delete cascade,
+  claimed_at timestamptz not null default now(),
+  unique (submission_id)
+);
+create index if not exists assessment_result_claims_learner_idx
+  on public.assessment_result_claims (learner_id, claimed_at desc);
+alter table public.assessment_result_claims enable row level security;
+drop policy if exists "Learners can read own assessment claims" on public.assessment_result_claims;
+create policy "Learners can read own assessment claims"
+  on public.assessment_result_claims for select to authenticated
+  using (public.is_admin() or exists (
+    select 1 from public.learners l
+    where l.id = assessment_result_claims.learner_id
+      and l.auth_user_id = auth.uid()
+  ));

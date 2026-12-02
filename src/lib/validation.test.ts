@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { answerAll } from "./test-helpers";
-import { answersSchema, submissionSchema } from "./validation";
+import {
+  answersSchema,
+  cohortMemberSchema,
+  cohortSchema,
+  dailyExecutionSchema,
+  pathwaySelectionSchema,
+  roadmapAssignmentSchema,
+  roadmapTemplateSchema,
+  submissionSchema,
+} from "./validation";
 
 describe("submission validation", () => {
   it("accepts a complete, valid submission", () => {
@@ -39,6 +48,118 @@ describe("submission validation", () => {
         experienceLevel: "beginner",
         availability: "2-3-hours",
         answers: answerAll("A"),
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts and rejects pathway confirmation inputs", () => {
+    expect(
+      pathwaySelectionSchema.safeParse({
+        learnerId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        pathwayId: "FE",
+        reason: "I enjoy building accessible interfaces.",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      pathwaySelectionSchema.safeParse({
+        learnerId: "not-a-uuid",
+        pathwayId: "UNKNOWN",
+        reason: "x",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates cohort and membership inputs", () => {
+    expect(
+      cohortSchema.safeParse({
+        name: "Engineering Workation",
+        description: "Eight-week programme",
+        startDate: "2026-12-01",
+        endDate: "2027-01-26",
+        status: "active",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      cohortMemberSchema.safeParse({
+        cohortId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        learnerId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        role: "administrator",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates roadmap template inputs", () => {
+    expect(
+      roadmapTemplateSchema.safeParse({
+        pathwayId: "FE",
+        title: "Frontend foundations",
+        description: "Eight-week frontend roadmap",
+        targetExperienceLevel: "complete-beginner",
+        targetDurationWeeks: 8,
+        version: 1,
+        status: "published",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      roadmapTemplateSchema.safeParse({
+        pathwayId: "FE",
+        title: "Frontend foundations",
+        description: "",
+        targetExperienceLevel: "complete-beginner",
+        targetDurationWeeks: 53,
+        version: 1,
+        status: "draft",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates roadmap assignment inputs", () => {
+    expect(
+      roadmapAssignmentSchema.safeParse({
+        learnerId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        templateId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        cohortId: "",
+        startDate: "2026-12-01",
+        careerObjective: "Become a frontend engineer",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      roadmapAssignmentSchema.safeParse({
+        learnerId: "not-a-uuid",
+        templateId: "not-a-uuid",
+        startDate: "2026-12-01",
+        careerObjective: "x",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates daily execution logs", () => {
+    expect(
+      dailyExecutionSchema.safeParse({
+        learnerId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        roadmapId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        activityId: "rm_FE-day-1",
+        executionDate: "2026-12-02",
+        timeSpentMinutes: 90,
+        workSummary: "Practised semantic HTML and accessibility.",
+        blockers: "",
+        evidenceReference: "",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      dailyExecutionSchema.safeParse({
+        learnerId: "bad",
+        roadmapId: "bad",
+        activityId: "",
+        executionDate: "bad",
+        timeSpentMinutes: -1,
+        workSummary: "",
+        blockers: "",
       }).success,
     ).toBe(false);
   });

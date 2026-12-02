@@ -49,6 +49,55 @@ const availabilitySchema = z.enum(
   AVAILABILITY_LEVELS.map((item) => item.value) as [Availability, ...Availability[]],
 );
 
+export const pathwaySelectionSchema = z.object({
+  learnerId: z.string().uuid(),
+  pathwayId: z.enum(["FE", "BE", "FS", "AI", "ML", "DA", "DS", "DE", "CP", "CY", "QA", "MO", "UX"]),
+  reason: z.string().trim().min(3, "Describe why you selected this pathway.").max(500),
+});
+
+export const cohortSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  description: z.string().trim().max(500),
+  startDate: z.string().date().optional().or(z.literal("")),
+  endDate: z.string().date().optional().or(z.literal("")),
+  status: z.enum(["planned", "active", "completed", "archived"]),
+});
+
+export const cohortMemberSchema = z.object({
+  cohortId: z.string().uuid(),
+  learnerId: z.string().uuid(),
+  role: z.enum(["learner", "mentor"]),
+});
+
+export const roadmapTemplateSchema = z.object({
+  pathwayId: z.enum(["FE", "BE", "FS", "AI", "ML", "DA", "DS", "DE", "CP", "CY", "QA", "MO", "UX"]),
+  title: z.string().trim().min(3).max(150),
+  description: z.string().trim().max(1000),
+  targetExperienceLevel: experienceSchema,
+  targetDurationWeeks: z.number().int().min(1).max(52),
+  version: z.number().int().positive(),
+  status: z.enum(["draft", "published", "archived"]),
+});
+
+export const roadmapAssignmentSchema = z.object({
+  learnerId: z.string().uuid(),
+  templateId: z.string().uuid(),
+  cohortId: z.string().uuid().optional().or(z.literal("")),
+  startDate: z.string().date(),
+  careerObjective: z.string().trim().min(3).max(300),
+});
+
+export const dailyExecutionSchema = z.object({
+  learnerId: z.string().uuid(),
+  roadmapId: z.string().uuid(),
+  activityId: z.string().min(3).max(200),
+  executionDate: z.string().date(),
+  timeSpentMinutes: z.number().int().min(0).max(1440),
+  workSummary: z.string().trim().min(3).max(2000),
+  blockers: z.string().trim().max(1000),
+  evidenceReference: z.string().trim().max(500).optional().or(z.literal("")),
+});
+
 export const registrationSchema = z.object({
   fullName: z
     .string()

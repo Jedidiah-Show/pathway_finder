@@ -3,6 +3,85 @@
 > Honest status + re-scoped plan. No inflated claims. See `goals.md`, `milestones.md`,
 > `implementation_plan.md` for source-of-truth scope. Last updated: post-Milestone-9 review.
 
+## Milestone 1 implementation slice — assessment claim and pathway confirmation
+
+**Implemented, but not live-verified:**
+- A result page action claims a private assessment submission for the authenticated
+  learner using the server-side token hash.
+- Submission linking uses a conditional update; already-linked submissions cannot
+  be reassigned to another learner.
+- Claim records are persisted separately in `assessment_result_claims`.
+- The assessment ranking creates or reuses a confirmed `learner_pathways` record.
+- Learners can confirm or change a pathway from `/learn` with a reason; history is
+  preserved by superseding the previous confirmed record.
+- The first claimed submission triggers one learner roadmap creation; repeated
+  claims do not create duplicate roadmaps.
+
+**Still not verified or complete:**
+- The ordered migration has not been applied to a live Supabase database.
+- Cohort creation and cohort membership administration remain incomplete.
+- Live auth, RLS, race, claim, and pathway-change integration tests are still
+  required before Milestone 1 acceptance can be claimed.
+
+## Cohort administration slice
+
+**Implemented, not live-verified:**
+- Administrator-only `/admin/cohorts` UI for creating cohorts.
+- Cohort creation and membership actions use server-side validation.
+- Learner and mentor memberships can be assigned to existing cohorts.
+- Cohort and membership events are written to `audit_logs`.
+- Administrator navigation includes a Cohorts entry.
+
+**Still not verified:**
+- The live database state was not queried directly by this session; the user has
+  confirmed migration `0001_milestone1_foundation.sql` was applied.
+- Live Supabase role verification and RLS behavior remain untested.
+- Membership deactivation, reassignment, and enrollment history are not yet
+  implemented.
+
+## Milestone 2 roadmap-template slice
+
+**Implemented, not live-verified:**
+- Ordered additive migration `0002_milestone2_roadmap_templates.sql`.
+- Versioned `roadmap_templates`, template milestones, and template activities.
+- RLS separates published template reads from administrator management.
+- Existing `learner_roadmaps` gain optional template, template-version,
+  cohort, start-date, and target-end-date metadata.
+- Existing JSON roadmap snapshots remain backward compatible.
+- Learner workspace displays template metadata and programme dates when present.
+
+**Still not complete:**
+- No template administration UI or template seeding workflow.
+- No normalized `learner_milestones` or `learner_activities`.
+- No experience-level or availability personalization data in template assignment.
+- No live migration, RLS, or integration verification.
+
+**Milestone 2 assignment UI added:**
+- Administrators can create and publish roadmap templates.
+- Administrators can assign a published template to a learner.
+- Assignment snapshots preserve template ID, template version, cohort, start date,
+  target end date, and career objective.
+- Assignment and template creation are written to `audit_logs`.
+- The UI is available at `/admin/roadmaps`.
+
+Both migrations 0001 and 0002 are confirmed by the user as applied. Live schema,
+RLS, and authenticated assignment behavior still require direct verification.
+
+## Milestone 3/4 execution slice
+
+**Implemented; migration confirmed applied:**
+- Ordered additive migration `0003_milestone3_execution.sql`.
+- Normalized `learner_activities`, `learner_activity_history`, and
+  `daily_execution_logs`.
+- Roadmap creation seeds normalized activities from the JSON snapshot.
+- Activity status changes update normalized status plus immutable status history.
+- `/learn` accepts time, work summary, blockers, and execution date per activity.
+
+**Not yet verified:**
+- Live migration contents and schema parity.
+- Execution RLS and duplicate/race behavior.
+- Separate rescheduling, due dates, and completion-criteria workflows.
+
 ---
 
 ## 0. Honest headline
@@ -58,9 +137,9 @@ These are the most important honest corrections — **not** a complete product:
 4. **No `learner_pathways`.** No explicit **learner pathway confirmation**, no
    `selection_source`, no admin assignment, no **pathway change history**.
    `learner_roadmaps.pathway_id` set from *recommended* top; confirmed pathway
-   separate per spec **not implemented**. (Draft migration file created; not applied.)
+   separate per spec is now implemented in code, pending live verification.
 5. **No `audit_logs`.** No administrative audit history; no `improvement_actions`.
-   (Draft migration file created; not applied.)
+   Migration 0001 has been applied; live behavior still requires verification.
 6. **No reusable `roadmap_templates`.** Milestones/activities inside roadmap
    JSONB snapshot; no versioned templates; no `template_id`/`template_version`;
    no admin-authored templates; not normalized `learner_milestones` /
@@ -80,9 +159,9 @@ These are the most important honest corrections — **not** a complete product:
 10. **No secure assessment-result claim.** `result_token_hash` exists; no claim
     flow; no single-use; no server-side hash check on claim. (Draft design.)
 11. **No rate limiting** on `/api/submissions`. Request-size relies on Zod.
-12. **No ordered `supabase/migrations/` applied by tooling** (single
-    `supabase/schema.sql` + `supabase/pending_migrations.sql` snapshot; draft
-    `0001_milestone1_foundation.sql` created, **not applied**).
+12. **Live migration verification is incomplete.** User confirms migrations
+    `0001_milestone1_foundation.sql` and `0002_milestone2_roadmap_templates.sql`
+    are applied; this session has not queried the live schema directly.
 13. **No automated auth/authorization/RLS/mentor-permission/collaboration/
     roadmap integration tests.** No browser/mobile testing.
 14. **Not verifiable by me:** live DB contents, applied migrations, runtime RLS,
@@ -119,11 +198,10 @@ unauth→`/login`; `/learn` not auto-redirected to `/admin`.
 ## 4. Milestone-by-milestone honest assessment
 
 - **M0** baseline/audit: done; preserved; no destructive migrations.
-- **M1** identity/cohorts/pathway confirmation: **partial/weak.** learner auth +
-  provisioning + `learners` + `learner_id` FK; **no cohorts, no memberships, no
-  `learner_pathways`, no confirmation/change history, no secure claim, no mentor
-  role system beyond `admin_allowlist` + `mentor_assignments`, `submissions.
-  learner_id` never populated.** (Draft `0001` not applied.)
+- **M1** identity/cohorts/pathway confirmation: **partially implemented.** learner auth +
+  provisioning, cohorts, memberships, pathway confirmation/change history,
+  assessment-result claiming, and audit-log services exist. Live migration,
+  RLS, and authenticated E2E behavior remain unverified.
 - **M2** roadmap engine: **partial.** generation + persistence; no templates/
   versioning/`learner_pathways`-driven assignment/normalized structure/adjustments.
 - **M3** execution planner: **partial.** derived weekly/daily + status; no
@@ -179,12 +257,12 @@ reachable; RLS not blocking service role; Supabase Auth signup + email-
 confirmation settings; no prod data touched; re-run typecheck/test/build + smoke.
 
 ### Phase 1 — Milestone 1: identity, cohort, **wiring**, pathway confirmation
-1. **`cohorts` + `cohort_memberships`** (role/status; RLS; no self-role-granting; admin manage; ordered additive migration). **[DRAFT `supabase/migrations/0001_milestone1_foundation.sql` created; NOT applied/verified]**
-2. **`audit_logs`** + writes. **[DRAFT in `0001`; NOT applied]**
-3. **`learner_pathways`** + confirmation + `selection_source` + recommended-vs-confirmed + **change history** + admin assignment. **[DRAFT in `0001`; NOT applied]**
-4. **Close assessment→learner:** **populate `submissions.learner_id`** AND **secure single-use claiming** (`result_token`, server-side hash check, no name matching, prevent repeated/unauthorized claims, admin-invite + manual enrollment). **[not yet implemented]**
-5. **Fix roadmap trigger:** call **`createLearnerRoadmapFromSubmission`** for the learner once pathway confirmed; no manual insert. **[not yet implemented]**
-6. Verify M1 acceptance.
+1. **`cohorts` + `cohort_memberships`**: implemented, migration 0001 confirmed applied.
+2. **`audit_logs`**: implemented, live behavior unverified.
+3. **`learner_pathways`**: implemented, with confirmation/change history.
+4. **Assessment→learner**: secure token-hash claim and `submissions.learner_id` linking are implemented.
+5. **Roadmap trigger**: initial roadmap creation is implemented after a first claim.
+6. Live M1 acceptance still requires authenticated and RLS verification.
 
 ### Phase 2 — Milestone 2: personalized roadmap (real templates + assignment)
 `roadmap_templates` + `template_version`; `learner_milestones`; `learner_activities`;
@@ -267,8 +345,8 @@ side; **still far from goals**; multi-increment, not one shot.
 **secure claiming**, **trigger roadmap creation**, **pathway confirmation**, +
 verification + ordered migration + commit/push.
 
-**Status of this recommendation:** honest rescope recorded here. A **draft
-ordered migration** `supabase/migrations/0001_milestone1_foundation.sql`
-(audit_logs + cohorts + cohort_memberships + learner_pathways) has been
-created and committed but **NOT applied to any live DB, NOT verified**, and
-services/claim/roadmap-trigger are **not yet implemented**.
+**Status of this recommendation:** migration
+`supabase/migrations/0001_milestone1_foundation.sql` is confirmed by the user
+as applied. Cohorts, memberships, pathway confirmation, secure result claims,
+and initial roadmap creation are implemented in code but still require live
+Supabase and authenticated verification.

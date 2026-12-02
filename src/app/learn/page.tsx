@@ -18,7 +18,10 @@ import {
   createEvidence,
   createJournalEntry,
   createReview,
+  createDailyExecutionLog,
   ensureLearner,
+  confirmLearnerPathway,
+  getConfirmedLearnerPathway,
   getEvidenceForLearner,
   getJournalEntriesForLearner,
   getLearnerRoadmaps,
@@ -31,6 +34,9 @@ import type { JournalEntryRecord } from "@/lib/supabase/admin";
 import type { PersistedCareerRoadmap } from "@/lib/roadmaps/generate";
 import { calculateLearnerProgress } from "@/lib/progress/calculate";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { PATHWAYS, type PathwayId } from "@/lib/assessment/pathways";
+import { pathwaySelectionSchema } from "@/lib/validation";
+import { dailyExecutionSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +60,37 @@ async function toggleActivityStatus(formData: FormData) {
   const activityId = formData.get("activityId") as string;
   const status = formData.get("status") as "planned" | "in_progress" | "completed";
   await updateLearnerRoadmapActivityStatus({ learnerId, roadmapId, activityId, status });
+  redirect("/learn");
+}
+
+async function submitDailyExecution(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const parsed = dailyExecutionSchema.safeParse({
+    learnerId: formData.get("learnerId"),
+    roadmapId: formData.get("roadmapId"),
+    activityId: formData.get("activityId"),
+    executionDate: formData.get("executionDate"),
+    timeSpentMinutes: Number(formData.get("timeSpentMinutes")),
+    workSummary: formData.get("workSummary"),
+    blockers: formData.get("blockers") ?? "",
+    evidenceReference: formData.get("evidenceReference") ?? "",
+  });
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid daily execution.");
+
+  await createDailyExecutionLog({
+    learnerId: parsed.data.learnerId,
+    roadmapId: parsed.data.roadmapId,
+    activityId: parsed.data.activityId,
+    executionDate: parsed.data.executionDate,
+    timeSpentMinutes: parsed.data.timeSpentMinutes,
+    workSummary: parsed.data.workSummary,
+    blockers: parsed.data.blockers,
+    evidenceReference: parsed.data.evidenceReference || null,
+  });
   redirect("/learn");
 }
 
@@ -129,6 +166,30 @@ async function submitReview(formData: FormData) {
   redirect("/learn");
 }
 
+async function confirmPathway(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const parsed = pathwaySelectionSchema.safeParse({
+    learnerId: formData.get("learnerId"),
+    pathwayId: formData.get("pathwayId"),
+    reason: formData.get("reason"),
+  });
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? "Invalid pathway selection.");
+  }
+
+  await confirmLearnerPathway({
+    authUserId: user.id,
+    learnerId: parsed.data.learnerId,
+    pathwayId: parsed.data.pathwayId,
+    reason: parsed.data.reason,
+  });
+  redirect("/learn");
+}
+
 export default async function LearnPage() {
   const supabase = await createSupabaseServerClient();
   const {
@@ -140,6 +201,7 @@ export default async function LearnPage() {
 
   const learner = await ensureLearner(user.id, user.email ?? null);
   const submissions = learner ? await getSubmissionsByLearner(learner.id) : [];
+  const confirmedPathway = learner ? await getConfirmedLearnerPathway(learner.id) : null;
   const roadmaps = learner ? await safeFetch(() => getLearnerRoadmaps(learner.id)) : [];
   const latestRoadmap = roadmaps[0];
   const persistedRoadmap = latestRoadmap
@@ -194,6 +256,94 @@ export default async function LearnPage() {
                   </div>
                 ))}
               </div>
+            ) : null}
+            <Card className="border-white/10 bg-white/[0.02]">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm">Confirmed career pathway</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {confirmedPathway ? (
+                  <div className="mb-4">
+                    <Badge variant="secondary">
+                      {PATHWAYS.find((pathway) => pathway.id === confirmedPathway.pathway_id)?.name ??
+                        confirmedPathway.pathway_id}
+                    </Badge>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {confirmedPathway.selection_source === "assessment_recommendation"
+                        ? "Initial assessment recommendation"
+                        : "Learner-confirmed selection"}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mb-4 text-sm text-muted-foreground">
+                    No pathway has been confirmed yet. Claim an assessment result to start.
+                  </p>
+                )}
+                {learner ? (
+                  <form action={confirmPathway} className="grid gap-3 sm:grid-cols-2">
+                    <input type="hidden" name="learnerId" value={learner.id} />
+                    <div className="space-y-2">
+                      <Label htmlFor="pathwayId">Choose pathway</Label>
+                      <Select name="pathwayId" defaultValue={confirmedPathway?.pathway_id ?? undefined}>
+                        <SelectTrigger id="pathwayId">
+                          <SelectValue placeholder="Select a pathway" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {PATHWAYS.map((pathway) => (
+                            <SelectItem key={pathway.id} value={pathway.id as PathwayId}>
+                              {pathway.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="reason">Reason for selection</Label>
+                      <Input
+                        id="reason"
+                        name="reason"
+                        required
+                        minLength={3}
+                        maxLength={500}
+                        placeholder="What influenced this choice?"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Button type="submit" size="sm">Confirm pathway</Button>
+                    </div>
+                  </form>
+                ) : null}
+              </CardContent>
+            </Card>
+            {latestRoadmap ? (
+              <Card className="border-white/10 bg-white/[0.02]">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm">Roadmap assignment</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  <p className="font-medium">{latestRoadmap.career_objective}</p>
+                  {latestRoadmap.template_id ? (
+                    <p className="text-xs text-muted-foreground">
+                      Template v{latestRoadmap.template_version ?? 1}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Personal snapshot · template metadata not yet assigned
+                    </p>
+                  )}
+                  {(latestRoadmap.start_date || latestRoadmap.target_end_date) ? (
+                    <p className="text-xs text-muted-foreground">
+                      {latestRoadmap.start_date
+                        ? new Date(latestRoadmap.start_date).toLocaleDateString()
+                        : "Start not set"}
+                      {" – "}
+                      {latestRoadmap.target_end_date
+                        ? new Date(latestRoadmap.target_end_date).toLocaleDateString()
+                        : "End not set"}
+                    </p>
+                  ) : null}
+                </CardContent>
+              </Card>
             ) : null}
             {progress ? (
               <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm">
@@ -288,6 +438,53 @@ export default async function LearnPage() {
                                 </span>
                               </div>
                             </div>
+                            <form action={submitDailyExecution} className="grid gap-2 rounded-lg border border-white/10 p-3 sm:grid-cols-2">
+                              <input type="hidden" name="learnerId" value={learner?.id ?? ""} />
+                              <input type="hidden" name="roadmapId" value={latestRoadmap?.id ?? ""} />
+                              <input type="hidden" name="activityId" value={activity.id} />
+                              <div className="space-y-1">
+                                <Label htmlFor={`execution-date-${activity.id}`}>Date</Label>
+                                <Input
+                                  id={`execution-date-${activity.id}`}
+                                  name="executionDate"
+                                  type="date"
+                                  required
+                                  defaultValue={new Date().toISOString().slice(0, 10)}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label htmlFor={`time-${activity.id}`}>Minutes worked</Label>
+                                <Input
+                                  id={`time-${activity.id}`}
+                                  name="timeSpentMinutes"
+                                  type="number"
+                                  min={0}
+                                  max={1440}
+                                  required
+                                />
+                              </div>
+                              <div className="space-y-1 sm:col-span-2">
+                                <Label htmlFor={`summary-${activity.id}`}>What did you work on?</Label>
+                                <Input
+                                  id={`summary-${activity.id}`}
+                                  name="workSummary"
+                                  required
+                                  minLength={3}
+                                  maxLength={2000}
+                                />
+                              </div>
+                              <div className="space-y-1 sm:col-span-2">
+                                <Label htmlFor={`blockers-${activity.id}`}>Blockers</Label>
+                                <Input
+                                  id={`blockers-${activity.id}`}
+                                  name="blockers"
+                                  maxLength={1000}
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <Button type="submit" size="sm" variant="outline">Save execution log</Button>
+                              </div>
+                            </form>
                             {activityEvidence.length > 0 ? (
                               <div className="mt-2 space-y-1">
                                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">

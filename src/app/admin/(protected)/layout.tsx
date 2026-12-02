@@ -23,6 +23,14 @@ export default async function ProtectedAdminLayout({
             <Link href="/admin" className="font-medium">
               Administrator dashboard
             </Link>
+            <span className="text-muted-foreground">·</span>
+            <Link href="/admin/cohorts" className="text-muted-foreground hover:text-foreground">
+              Cohorts
+            </Link>
+            <span className="text-muted-foreground">·</span>
+            <Link href="/admin/roadmaps" className="text-muted-foreground hover:text-foreground">
+              Roadmaps
+            </Link>
             <span className="hidden text-muted-foreground sm:inline">· {user.email}</span>
           </div>
           <SignOutButton />

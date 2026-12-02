@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { CopyLinkButton } from "@/components/results/copy-link-button";
+import { ClaimResultButton } from "@/components/results/claim-result-button";
 import {
   PATHWAY_BY_ID,
   PATHWAYS_REQUIRING_INTERPRETATION,
@@ -136,7 +137,10 @@ export default async function ResultsPage({
               this page.
             </p>
           </div>
-          <CopyLinkButton />
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyLinkButton />
+            <ClaimResultButton token={token} />
+          </div>
         </CardContent>
       </Card>
 

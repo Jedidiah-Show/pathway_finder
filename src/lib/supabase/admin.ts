@@ -10,7 +10,9 @@ import type {
   SubmissionInput,
 } from "@/lib/validation";
 import { rankPathways } from "@/lib/assessment/scoring";
+import { PATHWAY_IDS, type PathwayId } from "@/lib/assessment/pathways";
 import {
+  generateCareerRoadmap,
   generateRoadmapFromAssessment,
   buildPersistedCareerRoadmap,
   type PersistedCareerRoadmap,
@@ -66,6 +68,29 @@ export interface LearnerRecord {
   auth_user_id: string;
   display_name: string;
   created_at: string;
+}
+
+export interface CohortRecord {
+  id: string;
+  name: string;
+  description: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  status: "planned" | "active" | "completed" | "archived";
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CohortMembershipRecord {
+  id: string;
+  cohort_id: string;
+  auth_user_id: string;
+  learner_id: string | null;
+  role: "learner" | "mentor" | "administrator";
+  status: "active" | "inactive";
+  joined_at: string;
+  learner: LearnerRecord | null;
 }
 
 export function hashToken(token: string): string {
@@ -310,6 +335,17 @@ export async function getLearnerByAuthUserId(authUserId: string): Promise<Learne
   return (data as unknown as LearnerRecord | null) ?? null;
 }
 
+export async function getLearnerById(learnerId: string): Promise<LearnerRecord | null> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("learners")
+    .select("id, auth_user_id, display_name, created_at")
+    .eq("id", learnerId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load learner: ${error.message}`);
+  return (data as unknown as LearnerRecord | null) ?? null;
+}
+
 /**
  * Ensure an authenticated user has a learner profile. Creates a minimal
  * `learners` row if one does not exist. This NEVER grants admin or mentor
@@ -335,6 +371,269 @@ export async function ensureLearner(
   return (data as unknown as LearnerRecord | null) ?? null;
 }
 
+export async function getCohorts(): Promise<CohortRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("cohorts")
+    .select("id, name, description, start_date, end_date, status, created_by, created_at, updated_at")
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(`Could not load cohorts: ${error.message}`);
+  return (data ?? []) as unknown as CohortRecord[];
+}
+
+export async function createCohort(input: {
+  adminAuthUserId: string;
+  name: string;
+  description: string;
+  startDate: string | null;
+  endDate: string | null;
+  status: CohortRecord["status"];
+}): Promise<CohortRecord> {
+  if (!(await isAdminEmail((await getSupabaseAdmin().auth.admin.getUserById(input.adminAuthUserId)).data.user?.email))) {
+    throw new Error("Only administrators can create cohorts.");
+  }
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("cohorts")
+    .insert({
+      name: input.name,
+      description: input.description || null,
+      start_date: input.startDate,
+      end_date: input.endDate,
+      status: input.status,
+      created_by: input.adminAuthUserId,
+    })
+    .select("id, name, description, start_date, end_date, status, created_by, created_at, updated_at")
+    .single();
+  if (error || !data) throw new Error(`Could not create cohort: ${error?.message ?? "unknown error"}`);
+
+  await supabase.from("audit_logs").insert({
+    actor_id: input.adminAuthUserId,
+    action: "cohort_created",
+    entity_type: "cohort",
+    entity_id: data.id,
+    metadata: { name: data.name, status: data.status },
+  });
+  return data as unknown as CohortRecord;
+}
+
+export async function getCohortMemberships(cohortId: string): Promise<CohortMembershipRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("cohort_memberships")
+    .select("id, cohort_id, auth_user_id, learner_id, role, status, joined_at")
+    .eq("cohort_id", cohortId)
+    .order("joined_at", { ascending: false });
+  if (error) throw new Error(`Could not load cohort memberships: ${error.message}`);
+
+  const memberships = (data ?? []) as unknown as CohortMembershipRecord[];
+  const learnerIds = [...new Set(memberships.map((membership) => membership.learner_id).filter((id): id is string => Boolean(id)))];
+  const learnersById = new Map<string, LearnerRecord>();
+  if (learnerIds.length > 0) {
+    const { data: learners, error: learnersError } = await supabase
+      .from("learners")
+      .select("id, auth_user_id, display_name, created_at")
+      .in("id", learnerIds);
+    if (learnersError) throw new Error(`Could not load cohort learners: ${learnersError.message}`);
+    for (const learner of learners ?? []) learnersById.set(learner.id, learner as unknown as LearnerRecord);
+  }
+  return memberships.map((membership) => ({
+    ...membership,
+    learner: membership.learner_id ? learnersById.get(membership.learner_id) ?? null : null,
+  }));
+}
+
+export async function listLearners(): Promise<LearnerRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("learners")
+    .select("id, auth_user_id, display_name, created_at")
+    .order("display_name");
+  if (error) throw new Error(`Could not load learners: ${error.message}`);
+  return (data ?? []) as unknown as LearnerRecord[];
+}
+
+export async function addCohortMember(input: {
+  adminAuthUserId: string;
+  cohortId: string;
+  learnerId: string;
+  role: "learner" | "mentor";
+}): Promise<CohortMembershipRecord> {
+  if (!(await isAdminEmail((await getSupabaseAdmin().auth.admin.getUserById(input.adminAuthUserId)).data.user?.email))) {
+    throw new Error("Only administrators can manage cohort memberships.");
+  }
+  const supabase = getSupabaseAdmin();
+  const { data: learner, error: learnerError } = await supabase
+    .from("learners")
+    .select("id, auth_user_id")
+    .eq("id", input.learnerId)
+    .single();
+  if (learnerError || !learner) throw new Error("Learner not found.");
+
+  const { data, error } = await supabase
+    .from("cohort_memberships")
+    .insert({
+      cohort_id: input.cohortId,
+      auth_user_id: learner.auth_user_id,
+      learner_id: learner.id,
+      role: input.role,
+      status: "active",
+    })
+    .select("id, cohort_id, auth_user_id, learner_id, role, status, joined_at")
+    .single();
+  if (error || !data) {
+    if (error?.code === "23505") throw new Error("This learner is already an active member of the cohort.");
+    throw new Error(`Could not add cohort member: ${error?.message ?? "unknown error"}`);
+  }
+
+  await supabase.from("audit_logs").insert({
+    actor_id: input.adminAuthUserId,
+    action: "cohort_member_added",
+    entity_type: "cohort_membership",
+    entity_id: data.id,
+    metadata: { cohort_id: input.cohortId, learner_id: learner.id, role: input.role },
+  });
+  return data as unknown as CohortMembershipRecord;
+}
+
+export interface LearnerPathwayRecord {
+  id: string;
+  learner_id: string;
+  cohort_id: string | null;
+  pathway_id: string;
+  selection_source: "assessment_recommendation" | "learner_selection" | "administrator_assignment";
+  selection_reason: string | null;
+  status: "confirmed" | "changed" | "superseded";
+  assigned_by: string | null;
+  selected_at: string;
+  updated_at: string;
+}
+
+export async function getConfirmedLearnerPathway(
+  learnerId: string,
+): Promise<LearnerPathwayRecord | null> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("learner_pathways")
+    .select("id, learner_id, cohort_id, pathway_id, selection_source, selection_reason, status, assigned_by, selected_at, updated_at")
+    .eq("learner_id", learnerId)
+    .eq("status", "confirmed")
+    .order("selected_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load learner pathway: ${error.message}`);
+  return (data as unknown as LearnerPathwayRecord | null) ?? null;
+}
+
+export async function claimAssessmentSubmission(input: {
+  authUserId: string;
+  email: string | null;
+  token: string;
+}): Promise<{ submissionId: string; learnerId: string; pathwayId: string }> {
+  const supabase = getSupabaseAdmin();
+  const learner = await ensureLearner(input.authUserId, input.email);
+  if (!learner) throw new Error("Could not provision learner.");
+
+  const submission = await getSubmissionByToken(input.token);
+  if (!submission) throw new Error("Assessment result not found.");
+  if (submission.learner_id && submission.learner_id !== learner.id) {
+    throw new Error("This assessment result has already been claimed.");
+  }
+
+  if (!submission.learner_id) {
+    const { data: linked, error: linkError } = await supabase
+      .from("submissions")
+      .update({ learner_id: learner.id })
+      .eq("id", submission.id)
+      .is("learner_id", null)
+      .select("id")
+      .maybeSingle();
+    if (linkError) throw new Error(`Could not claim assessment result: ${linkError.message}`);
+    if (!linked) throw new Error("This assessment result has already been claimed.");
+
+    const { error: claimError } = await supabase
+      .from("assessment_result_claims")
+      .insert({ submission_id: submission.id, learner_id: learner.id });
+    if (claimError) throw new Error(`Could not record assessment claim: ${claimError.message}`);
+  }
+
+  const ranked = rankPathways(submission.answers);
+  const pathwayId = ranked.ranking[0]?.id;
+  if (!pathwayId) throw new Error("Could not determine the recommended pathway.");
+
+  const existing = await getConfirmedLearnerPathway(learner.id);
+  if (!existing) {
+    const { error: pathwayError } = await supabase
+      .from("learner_pathways")
+      .insert({
+        learner_id: learner.id,
+        pathway_id: pathwayId,
+        selection_source: "assessment_recommendation",
+        selection_reason: "Initial pathway recommendation from the assessment.",
+        status: "confirmed",
+      });
+    if (pathwayError) throw new Error(`Could not confirm recommended pathway: ${pathwayError.message}`);
+  }
+
+  const existingRoadmaps = await getLearnerRoadmaps(learner.id);
+  if (existingRoadmaps.length === 0) {
+    await createLearnerRoadmapFromSubmission({ learnerId: learner.id, submissionId: submission.id });
+  }
+  return { submissionId: submission.id, learnerId: learner.id, pathwayId };
+}
+
+export async function confirmLearnerPathway(input: {
+  authUserId: string;
+  learnerId: string;
+  pathwayId: string;
+  reason: string;
+}): Promise<LearnerPathwayRecord> {
+  const learner = await getLearnerByAuthUserId(input.authUserId);
+  if (!learner || learner.id !== input.learnerId) {
+    throw new Error("Unauthorized learner pathway change.");
+  }
+
+  if (!PATHWAY_IDS.includes(input.pathwayId as (typeof PATHWAY_IDS)[number])) {
+    throw new Error("Unknown pathway.");
+  }
+
+  const supabase = getSupabaseAdmin();
+  const existing = await getConfirmedLearnerPathway(learner.id);
+  if (existing?.pathway_id === input.pathwayId) return existing;
+
+  if (existing) {
+    const { error: supersedeError } = await supabase
+      .from("learner_pathways")
+      .update({ status: "superseded", updated_at: new Date().toISOString() })
+      .eq("id", existing.id);
+    if (supersedeError) throw new Error(`Could not supersede previous pathway: ${supersedeError.message}`);
+  }
+
+  const { data, error } = await supabase
+    .from("learner_pathways")
+    .insert({
+      learner_id: learner.id,
+      pathway_id: input.pathwayId,
+      selection_source: "learner_selection",
+      selection_reason: input.reason.trim().slice(0, 500),
+      status: "confirmed",
+      selected_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .select("id, learner_id, cohort_id, pathway_id, selection_source, selection_reason, status, assigned_by, selected_at, updated_at")
+    .single();
+  if (error || !data) throw new Error(`Could not confirm pathway: ${error?.message ?? "unknown error"}`);
+
+  await supabase.from("audit_logs").insert({
+    actor_id: input.authUserId,
+    action: "learner_pathway_confirmed",
+    entity_type: "learner_pathway",
+    entity_id: data.id,
+    metadata: { previous_pathway_id: existing?.pathway_id ?? null, pathway_id: input.pathwayId },
+  });
+  return data as unknown as LearnerPathwayRecord;
+}
+
 export async function getSubmissionsByLearner(learnerId: string): Promise<SubmissionRecord[]> {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
@@ -356,17 +655,151 @@ export interface LearnerRoadmapRecord {
   career_objective: string;
   status: LearnerRoadmapStatus;
   roadmap: CareerRoadmap;
+  template_id: string | null;
+  template_version: number | null;
+  start_date: string | null;
+  target_end_date: string | null;
+  cohort_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface RoadmapTemplateRecord {
+  id: string;
+  pathway_id: string;
+  title: string;
+  description: string | null;
+  target_experience_level: ExperienceLevel;
+  target_duration_weeks: number;
+  version: number;
+  status: "draft" | "published" | "archived";
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function getRoadmapTemplates(pathwayId?: string): Promise<RoadmapTemplateRecord[]> {
+  const supabase = getSupabaseAdmin();
+  let query = supabase
+    .from("roadmap_templates")
+    .select("id, pathway_id, title, description, target_experience_level, target_duration_weeks, version, status, created_by, created_at, updated_at")
+    .order("pathway_id")
+    .order("version", { ascending: false });
+  if (pathwayId) query = query.eq("pathway_id", pathwayId);
+  const { data, error } = await query;
+  if (error) throw new Error(`Could not load roadmap templates: ${error.message}`);
+  return (data ?? []) as unknown as RoadmapTemplateRecord[];
+}
+
+export async function createRoadmapTemplate(input: {
+  adminAuthUserId: string;
+  pathwayId: string;
+  title: string;
+  description: string;
+  targetExperienceLevel: ExperienceLevel;
+  targetDurationWeeks: number;
+  version: number;
+  status: "draft" | "published" | "archived";
+}): Promise<RoadmapTemplateRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("roadmap_templates")
+    .insert({
+      pathway_id: input.pathwayId,
+      title: input.title,
+      description: input.description || null,
+      target_experience_level: input.targetExperienceLevel,
+      target_duration_weeks: input.targetDurationWeeks,
+      version: input.version,
+      status: input.status,
+      created_by: input.adminAuthUserId,
+    })
+    .select("id, pathway_id, title, description, target_experience_level, target_duration_weeks, version, status, created_by, created_at, updated_at")
+    .single();
+  if (error || !data) {
+    if (error?.code === "23505") throw new Error("A template with this pathway, experience level, duration and version already exists.");
+    throw new Error(`Could not create roadmap template: ${error?.message ?? "unknown error"}`);
+  }
+
+  await supabase.from("audit_logs").insert({
+    actor_id: input.adminAuthUserId,
+    action: "roadmap_template_created",
+    entity_type: "roadmap_template",
+    entity_id: data.id,
+    metadata: {
+      pathway_id: input.pathwayId,
+      version: input.version,
+      status: input.status,
+    },
+  });
+  return data as unknown as RoadmapTemplateRecord;
+}
+
+export async function assignRoadmapTemplate(input: {
+  adminAuthUserId: string;
+  learnerId: string;
+  templateId: string;
+  cohortId: string | null;
+  startDate: string;
+  careerObjective: string;
+}): Promise<LearnerRoadmapRecord> {
+  const supabase = getSupabaseAdmin();
+  const { data: template, error: templateError } = await supabase
+    .from("roadmap_templates")
+    .select("id, pathway_id, title, description, target_experience_level, target_duration_weeks, version, status")
+    .eq("id", input.templateId)
+    .eq("status", "published")
+    .maybeSingle();
+  if (templateError) throw new Error(`Could not load roadmap template: ${templateError.message}`);
+  if (!template) throw new Error("Published roadmap template not found.");
+
+  const learner = await getLearnerById(input.learnerId);
+  if (!learner) throw new Error("Learner not found.");
+
+  const targetExperience = template.target_experience_level as ExperienceLevel;
+  const generated = generateCareerRoadmap({
+    pathwayId: template.pathway_id as PathwayId,
+    careerObjective: input.careerObjective.trim(),
+    experienceLevel: targetExperience,
+  });
+  const persisted = buildPersistedCareerRoadmap(generated);
+  const start = new Date(`${input.startDate}T00:00:00.000Z`);
+  if (Number.isNaN(start.getTime())) throw new Error("Invalid roadmap start date.");
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + template.target_duration_weeks * 7);
+
+  const roadmap = await createLearnerRoadmap({
+    learnerId: input.learnerId,
+    pathwayId: template.pathway_id,
+    careerObjective: input.careerObjective.trim(),
+    roadmap: persisted,
+    templateId: template.id,
+    templateVersion: template.version,
+    cohortId: input.cohortId,
+    startDate: input.startDate,
+    targetEndDate: end.toISOString().slice(0, 10),
+  });
+
+  await supabase.from("audit_logs").insert({
+    actor_id: input.adminAuthUserId,
+    action: "learner_roadmap_assigned",
+    entity_type: "learner_roadmap",
+    entity_id: roadmap.id,
+    metadata: {
+      learner_id: input.learnerId,
+      template_id: template.id,
+      template_version: template.version,
+      cohort_id: input.cohortId,
+    },
+  });
+  return roadmap;
 }
 
 export async function getLearnerRoadmaps(learnerId: string): Promise<LearnerRoadmapRecord[]> {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
     .from("learner_roadmaps")
-    .select(
-      "id, learner_id, pathway_id, career_objective, status, roadmap, created_at, updated_at",
-    )
+    .select("id, learner_id, pathway_id, career_objective, status, roadmap, template_id, template_version, start_date, target_end_date, cohort_id, created_at, updated_at")
     .eq("learner_id", learnerId)
     .order("created_at", { ascending: false });
 
@@ -379,6 +812,11 @@ export async function createLearnerRoadmap(input: {
   pathwayId: string;
   careerObjective: string;
   roadmap: CareerRoadmap;
+  templateId?: string | null;
+  templateVersion?: number | null;
+  cohortId?: string | null;
+  startDate?: string | null;
+  targetEndDate?: string | null;
 }): Promise<LearnerRoadmapRecord> {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
@@ -389,16 +827,44 @@ export async function createLearnerRoadmap(input: {
       career_objective: input.careerObjective,
       status: "draft",
       roadmap: input.roadmap,
+      template_id: input.templateId ?? null,
+      template_version: input.templateVersion ?? null,
+      cohort_id: input.cohortId ?? null,
+      start_date: input.startDate ?? null,
+      target_end_date: input.targetEndDate ?? null,
     })
-    .select(
-      "id, learner_id, pathway_id, career_objective, status, roadmap, created_at, updated_at",
-    )
+    .select("id, learner_id, pathway_id, career_objective, status, roadmap, template_id, template_version, start_date, target_end_date, cohort_id, created_at, updated_at")
     .single();
 
   if (error || !data) {
     throw new Error(`Could not save learner roadmap: ${error?.message ?? "unknown error"}`);
   }
-  return data as unknown as LearnerRoadmapRecord;
+  const roadmap = data as unknown as LearnerRoadmapRecord;
+  const persisted = input.roadmap as PersistedCareerRoadmap;
+
+  if (persisted.dailyActivities?.length) {
+    const activityRows = persisted.dailyActivities.map((activity) => ({
+      roadmap_id: roadmap.id,
+      learner_id: input.learnerId,
+      milestone_id: activity.planId,
+      external_activity_id: activity.id,
+      title: activity.title,
+      description: activity.description,
+      activity_type: activity.activityType,
+      estimated_minutes: activity.estimatedMinutes,
+      due_date: null,
+      completion_criteria: [`Complete ${activity.title}.`],
+      status: "not_started",
+      sort_order: activity.week ?? 1,
+    }));
+    const { error: activitiesError } = await supabase
+      .from("learner_activities")
+      .upsert(activityRows, { onConflict: "roadmap_id,external_activity_id" });
+    if (activitiesError) {
+      throw new Error(`Could not normalize learner activities: ${activitiesError.message}`);
+    }
+  }
+  return roadmap;
 }
 
 /**
@@ -473,6 +939,75 @@ export async function updateLearnerRoadmapActivityStatus(input: {
   if (updateError) {
     throw new Error(`Could not update learner roadmap activity: ${updateError.message}`);
   }
+
+  const normalizedStatus =
+    input.status === "planned"
+      ? "not_started"
+      : input.status === "in_progress"
+        ? "in_progress"
+        : "completed";
+  const { data: existingActivity } = await supabase
+    .from("learner_activities")
+    .select("id, status")
+    .eq("roadmap_id", input.roadmapId)
+    .eq("learner_id", input.learnerId)
+    .eq("external_activity_id", input.activityId)
+    .maybeSingle();
+
+  if (existingActivity) {
+    const { error: historyError } = await supabase
+      .from("learner_activity_history")
+      .insert({
+        activity_id: existingActivity.id,
+        learner_id: input.learnerId,
+        previous_status: existingActivity.status,
+        status: normalizedStatus,
+      });
+    if (historyError) throw new Error(`Could not record activity history: ${historyError.message}`);
+
+    const { error: normalizedError } = await supabase
+      .from("learner_activities")
+      .update({
+        status: normalizedStatus,
+        completed_at: normalizedStatus === "completed" ? new Date().toISOString() : null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", existingActivity.id);
+    if (normalizedError) throw new Error(`Could not update normalized activity: ${normalizedError.message}`);
+  }
+}
+
+export async function createDailyExecutionLog(input: {
+  learnerId: string;
+  roadmapId: string;
+  activityId: string;
+  executionDate: string;
+  timeSpentMinutes: number;
+  workSummary: string;
+  blockers: string;
+  evidenceReference: string | null;
+}): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  const { data: activity, error: activityError } = await supabase
+    .from("learner_activities")
+    .select("id")
+    .eq("roadmap_id", input.roadmapId)
+    .eq("learner_id", input.learnerId)
+    .eq("external_activity_id", input.activityId)
+    .maybeSingle();
+  if (activityError) throw new Error(`Could not find learner activity: ${activityError.message}`);
+  if (!activity) throw new Error("Normalized learner activity not found.");
+
+  const { error } = await supabase.from("daily_execution_logs").insert({
+    learner_id: input.learnerId,
+    activity_id: activity.id,
+    execution_date: input.executionDate,
+    time_spent_minutes: input.timeSpentMinutes,
+    work_summary: input.workSummary,
+    blockers: input.blockers,
+    evidence_reference: input.evidenceReference,
+  });
+  if (error) throw new Error(`Could not save daily execution log: ${error.message}`);
 }
 
 export interface EvidenceRecord {
