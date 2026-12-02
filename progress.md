@@ -110,7 +110,7 @@ RLS, and authenticated assignment behavior still require direct verification.
 
 ## Milestone 8 portfolio and reporting slice
 
-**Implemented, migration not yet applied:**
+**Implemented; no new M8 migration required:**
 - Evidence-linked competency records remain distinct from self-reported records.
 - Mentor/admin verification updates competency status, reviewer and timestamp.
 - `/portfolio` displays evidence/review linkage and verified timestamps.
