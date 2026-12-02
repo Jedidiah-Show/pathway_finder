@@ -11,7 +11,31 @@ export function SiteHeader() {
           </span>
           <span className="text-lg font-semibold tracking-tight">Pathfinder</span>
         </Link>
-        <nav aria-label="Main navigation">
+        <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-1">
+          <Link
+            href="/learn"
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Workspace
+          </Link>
+          <Link
+            href="/portfolio"
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Portfolio
+          </Link>
+          <Link
+            href="/collaboration"
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Collaboration
+          </Link>
+          <Link
+            href="/mentor/dashboard"
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Mentor
+          </Link>
           <Link
             href="/admin"
             className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
