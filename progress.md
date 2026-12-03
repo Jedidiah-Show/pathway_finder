@@ -70,8 +70,8 @@ activities, projects, evidence, reviews and next actions.
 | `0007_phase1_learner_projects.sql` | learner monthly, weekly, capstone projects and milestones | Present in source | Confirmed applied; live conversion not verified |
 | `0008_phase1_daily_scheduling.sql` | scheduled dates, dependencies and reschedule history | Present in source | Confirmed applied; live date/dependency behavior not verified |
 | `0009_phase1_review_outputs.sql` | review summaries, evidence gaps and recommendations | Present in source | Confirmed applied; live recommendation behavior not verified |
-| `0010_phase3_project_evidence.sql` | project evidence and review records | Present in source | **Not yet confirmed applied** |
-| `0011_phase3_atomic_project_reviews.sql` | capstone-milestone evidence, acceptance results and atomic mentor review | Present in source | **Not yet applied/verified; requires 0010 first** |
+| `0010_phase3_project_evidence.sql` | project evidence and review records | Present in source | **Confirmed applied by owner; runtime/RLS not independently verified** |
+| `0011_phase3_atomic_project_reviews.sql` | capstone-milestone evidence, acceptance results and atomic mentor review | Present in source | **Confirmed applied by owner; runtime/RLS not independently verified** |
 
 No migration in this reconciliation is destructive. Existing assessment,
 roadmap and execution records are preserved.
@@ -198,7 +198,7 @@ programme start, duration and availability are known.
 
 ## Phase 3 project progression and capstone review
 
-**Implemented in source; live database is migration-gated:**
+**Implemented; required migrations are confirmed applied:**
 - `0010_phase3_project_evidence.sql` adds project evidence and review records.
 - `0011_phase3_atomic_project_reviews.sql` records acceptance-criteria results,
   adds capstone-milestone evidence/reviews, and makes review persistence and
@@ -219,7 +219,6 @@ programme start, duration and availability are known.
   they require a separate membership-aware workflow.
 
 **Not yet verified / remaining risks:**
-- Migration `0010` has not been confirmed applied; `0011` depends on it.
 - Live evidence/review RLS, mentor/admin authorization and multi-user isolation
   still require verification against the Supabase project.
 - Evidence is link-only until a storage upload flow and storage policies exist.
