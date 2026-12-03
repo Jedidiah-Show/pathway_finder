@@ -110,9 +110,12 @@ async function authorHierarchyAction(formData: FormData) {
     templateId: parsed.data.templateId,
     competencies: parsed.data.competencies,
     monthlyOutcomes: parsed.data.monthlyOutcomes,
+    monthlyProjects: parsed.data.monthlyProjects,
     weeklyObjectives: parsed.data.weeklyObjectives,
+    weeklyProjects: parsed.data.weeklyProjects,
     dailyActivities: parsed.data.dailyActivities,
     capstone: parsed.data.capstone,
+    capstoneMilestones: parsed.data.capstoneMilestones,
   });
   redirect("/admin/roadmaps");
 }
@@ -236,7 +239,7 @@ export default async function RoadmapsPage() {
                   required
                   className="w-full rounded-md border border-white/10 bg-white/[0.02] p-3 font-mono text-xs"
                   defaultValue={
-                    '{"templateId":"","careerObjective":"","competencies":[],"monthlyOutcomes":[],"weeklyObjectives":[],"dailyActivities":[],"capstone":{"title":"","problemStatement":"","deliverables":[]}}'
+                    '{"templateId":"","careerObjective":"","competencies":[],"monthlyOutcomes":[],"monthlyProjects":[],"weeklyObjectives":[],"weeklyProjects":[],"dailyActivities":[],"capstone":{"title":"","problemStatement":"","deliverables":[],"acceptanceCriteria":[],"evidenceRequirements":[]},"capstoneMilestones":[]}'
                   }
                 />
                 <p className="text-xs text-muted-foreground">

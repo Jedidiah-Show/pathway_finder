@@ -19,3 +19,14 @@ export function assertMentorOrAdmin(
     throw new Error("Unauthorized mentor operation.");
   }
 }
+
+export function assertProjectReviewAccess(
+  isAdmin: boolean,
+  hasActiveAssignment: boolean,
+  projectBelongsToLearner: boolean,
+): void {
+  assertMentorOrAdmin(isAdmin, hasActiveAssignment);
+  if (!projectBelongsToLearner) {
+    throw new Error("Project does not belong to this learner.");
+  }
+}

@@ -19,8 +19,9 @@ import {
 } from "@/lib/roadmaps/generate";
 import type { DailyActivityStatus } from "@/lib/roadmaps/execution";
 import { missingDependencies } from "@/lib/roadmaps/today";
-import { assertMentorOrAdmin } from "@/lib/authz";
+import { assertMentorOrAdmin, assertProjectReviewAccess } from "@/lib/authz";
 import { synthesizeReview } from "@/lib/reviews/synthesize";
+import { canVerifyProject } from "@/lib/projects/review";
 
 let adminClient: SupabaseClient | undefined;
 
@@ -868,7 +869,22 @@ export async function addRoadmapTemplateHierarchy(input: {
     description?: string;
     acceptanceCriteria: string[];
   }>;
+  monthlyProjects: Array<{
+    monthNumber: number;
+    title: string;
+    description?: string;
+    deliverables: string[];
+    acceptanceCriteria: string[];
+    estimatedHours?: number;
+  }>;
   weeklyObjectives: Array<{ weekNumber: number; title: string; description?: string }>;
+  weeklyProjects: Array<{
+    weekNumber: number;
+    title: string;
+    description?: string;
+    deliverables: string[];
+    acceptanceCriteria: string[];
+  }>;
   dailyActivities: Array<{
     dayNumber: number;
     title: string;
@@ -880,7 +896,17 @@ export async function addRoadmapTemplateHierarchy(input: {
     title: string;
     problemStatement: string;
     deliverables: string[];
+    acceptanceCriteria: string[];
+    evidenceRequirements: string[];
   };
+  capstoneMilestones: Array<{
+    milestoneNumber: number;
+    title: string;
+    description?: string;
+    dueWeek: number;
+    deliverables: string[];
+    acceptanceCriteria: string[];
+  }>;
 }): Promise<void> {
   const supabase = getSupabaseAdmin();
   const { data: template, error: templateError } = await supabase
@@ -923,6 +949,23 @@ export async function addRoadmapTemplateHierarchy(input: {
       .single();
     if (monthError || !outcome) throw new Error(`Could not save monthly outcome: ${monthError?.message ?? "unknown error"}`);
 
+    const monthlyProjects = input.monthlyProjects.filter((project) => project.monthNumber === month.monthNumber);
+    for (let projectIndex = 0; projectIndex < monthlyProjects.length; projectIndex += 1) {
+      const project = monthlyProjects[projectIndex];
+      const { error: projectError } = await supabase
+        .from("roadmap_template_monthly_projects")
+        .upsert({
+          outcome_id: outcome.id,
+          title: project.title,
+          description: project.description ?? null,
+          deliverables: project.deliverables,
+          acceptance_criteria: project.acceptanceCriteria,
+          estimated_hours: project.estimatedHours ?? 0,
+          sort_order: projectIndex + 1,
+        }, { onConflict: "outcome_id,sort_order" });
+      if (projectError) throw new Error(`Could not save monthly project: ${projectError.message}`);
+    }
+
     const weeklyForMonth = input.weeklyObjectives.filter((week) =>
       Math.ceil(week.weekNumber / 4) === month.monthNumber,
     );
@@ -942,6 +985,22 @@ export async function addRoadmapTemplateHierarchy(input: {
         .select("id")
         .single();
       if (weekError || !objective) throw new Error(`Could not save weekly objective: ${weekError?.message ?? "unknown error"}`);
+
+      const weeklyProjects = input.weeklyProjects.filter((project) => project.weekNumber === week.weekNumber);
+      for (let projectIndex = 0; projectIndex < weeklyProjects.length; projectIndex += 1) {
+        const project = weeklyProjects[projectIndex];
+        const { error: projectError } = await supabase
+          .from("roadmap_template_weekly_projects")
+          .upsert({
+            objective_id: objective.id,
+            title: project.title,
+            description: project.description ?? null,
+            deliverables: project.deliverables,
+            acceptance_criteria: project.acceptanceCriteria,
+            sort_order: projectIndex + 1,
+          }, { onConflict: "objective_id,sort_order" });
+        if (projectError) throw new Error(`Could not save weekly project: ${projectError.message}`);
+      }
 
       const activities = input.dailyActivities.filter((day) =>
         Math.ceil(day.dayNumber / 7) === week.weekNumber,
@@ -967,7 +1026,7 @@ export async function addRoadmapTemplateHierarchy(input: {
     }
   }
 
-  const { error: capstoneError } = await supabase
+  const { data: capstone, error: capstoneError } = await supabase
     .from("roadmap_template_capstones")
     .upsert({
       template_id: input.templateId,
@@ -975,10 +1034,28 @@ export async function addRoadmapTemplateHierarchy(input: {
       problem_statement: input.capstone.problemStatement,
       objectives: [],
       deliverables: input.capstone.deliverables,
-      acceptance_criteria: [],
-      evidence_requirements: [],
-    }, { onConflict: "template_id" });
-  if (capstoneError) throw new Error(`Could not save template capstone: ${capstoneError.message}`);
+      acceptance_criteria: input.capstone.acceptanceCriteria,
+      evidence_requirements: input.capstone.evidenceRequirements,
+    }, { onConflict: "template_id" })
+    .select("id")
+    .single();
+  if (capstoneError || !capstone) throw new Error(`Could not save template capstone: ${capstoneError?.message ?? "unknown error"}`);
+
+  for (const milestone of input.capstoneMilestones) {
+    const { error: milestoneError } = await supabase
+      .from("roadmap_template_capstone_milestones")
+      .upsert({
+        capstone_id: capstone.id,
+        milestone_number: milestone.milestoneNumber,
+        title: milestone.title,
+        description: milestone.description ?? null,
+        due_week: milestone.dueWeek,
+        deliverables: milestone.deliverables,
+        acceptance_criteria: milestone.acceptanceCriteria,
+        sort_order: milestone.milestoneNumber,
+      }, { onConflict: "capstone_id,milestone_number" });
+    if (milestoneError) throw new Error(`Could not save capstone milestone: ${milestoneError.message}`);
+  }
 
   await supabase.from("audit_logs").insert({
     actor_id: input.adminAuthUserId,
@@ -988,8 +1065,11 @@ export async function addRoadmapTemplateHierarchy(input: {
     metadata: {
       competencies: input.competencies.length,
       monthly_outcomes: input.monthlyOutcomes.length,
+      monthly_projects: input.monthlyProjects.length,
       weekly_objectives: input.weeklyObjectives.length,
+      weekly_projects: input.weeklyProjects.length,
       daily_activities: input.dailyActivities.length,
+      capstone_milestones: input.capstoneMilestones.length,
     },
   });
 }
@@ -1102,16 +1182,22 @@ export async function getLearnerProjectRecords(learnerId: string, roadmapId: str
   weekly: Array<Record<string, unknown>>;
   capstones: Array<Record<string, unknown>>;
   capstoneMilestones: Array<Record<string, unknown>>;
+  evidence: Array<Record<string, unknown>>;
+  reviews: Array<Record<string, unknown>>;
 }> {
   const supabase = getSupabaseAdmin();
-  const [monthly, weekly, capstones] = await Promise.all([
+  const [monthly, weekly, capstones, evidence, reviews] = await Promise.all([
     supabase.from("learner_monthly_projects").select("*").eq("learner_id", learnerId).eq("roadmap_id", roadmapId).order("month_number"),
     supabase.from("learner_weekly_projects").select("*").eq("learner_id", learnerId).eq("roadmap_id", roadmapId).order("week_number"),
     supabase.from("learner_capstone_projects").select("*").eq("learner_id", learnerId).eq("roadmap_id", roadmapId),
+    supabase.from("project_evidence").select("*").eq("learner_id", learnerId).eq("roadmap_id", roadmapId).order("submitted_at", { ascending: false }),
+    supabase.from("project_review_records").select("*").eq("learner_id", learnerId).order("created_at", { ascending: false }),
   ]);
   if (monthly.error) throw new Error(`Could not load monthly projects: ${monthly.error.message}`);
   if (weekly.error) throw new Error(`Could not load weekly projects: ${weekly.error.message}`);
   if (capstones.error) throw new Error(`Could not load capstone projects: ${capstones.error.message}`);
+  if (evidence.error) throw new Error(`Could not load project evidence: ${evidence.error.message}`);
+  if (reviews.error) throw new Error(`Could not load project reviews: ${reviews.error.message}`);
 
   const capstoneIds = (capstones.data ?? []).map((item) => item.id);
   const milestones = capstoneIds.length
@@ -1129,6 +1215,8 @@ export async function getLearnerProjectRecords(learnerId: string, roadmapId: str
     weekly: (weekly.data ?? []) as Array<Record<string, unknown>>,
     capstones: (capstones.data ?? []) as Array<Record<string, unknown>>,
     capstoneMilestones: (milestones.data ?? []) as Array<Record<string, unknown>>,
+    evidence: (evidence.data ?? []) as Array<Record<string, unknown>>,
+    reviews: (reviews.data ?? []) as Array<Record<string, unknown>>,
   };
 }
 
@@ -1136,7 +1224,7 @@ export async function submitProjectEvidence(input: {
   authUserId: string;
   learnerId: string;
   roadmapId: string;
-  projectType: "weekly" | "monthly" | "capstone" | "team";
+  projectType: "weekly" | "monthly" | "capstone" | "capstone_milestone";
   projectId: string;
   evidenceType: "github_repository" | "deployed_application" | "document" | "screenshot" | "other";
   title: string;
@@ -1147,16 +1235,47 @@ export async function submitProjectEvidence(input: {
   const supabase = getSupabaseAdmin();
   const owner = await requireLearnerOwner(input.authUserId, null);
   if (owner.id !== input.learnerId) throw new Error("Learner identity mismatch.");
+  if (
+    !input.storagePath
+    && (!input.externalUrl || !/^https?:\/\//i.test(input.externalUrl))
+  ) {
+    throw new Error("Project evidence must include an HTTP or HTTPS URL or a storage path.");
+  }
 
-  const projectTable =
-    input.projectType === "weekly"
-      ? "learner_weekly_projects"
-      : input.projectType === "monthly"
-        ? "learner_monthly_projects"
-        : input.projectType === "capstone"
-          ? "learner_capstone_projects"
-          : null;
-  if (projectTable) {
+  const { data: roadmap, error: roadmapError } = await supabase
+    .from("learner_roadmaps")
+    .select("id")
+    .eq("id", input.roadmapId)
+    .eq("learner_id", owner.id)
+    .maybeSingle();
+  if (roadmapError) throw new Error(`Could not verify learner roadmap: ${roadmapError.message}`);
+  if (!roadmap) throw new Error("Roadmap does not belong to this learner.");
+
+  if (input.projectType === "capstone_milestone") {
+    const { data: milestone, error: milestoneError } = await supabase
+      .from("learner_capstone_milestones")
+      .select("id, capstone_project_id")
+      .eq("id", input.projectId)
+      .eq("learner_id", owner.id)
+      .maybeSingle();
+    if (milestoneError) throw new Error(`Could not verify capstone milestone: ${milestoneError.message}`);
+    if (!milestone) throw new Error("Capstone milestone does not belong to this learner.");
+    const { data: parent, error: parentError } = await supabase
+      .from("learner_capstone_projects")
+      .select("id")
+      .eq("id", milestone.capstone_project_id)
+      .eq("learner_id", owner.id)
+      .eq("roadmap_id", input.roadmapId)
+      .maybeSingle();
+    if (parentError) throw new Error(`Could not verify capstone roadmap: ${parentError.message}`);
+    if (!parent) throw new Error("Capstone milestone does not belong to this roadmap.");
+  } else {
+    const projectTable =
+      input.projectType === "weekly"
+        ? "learner_weekly_projects"
+        : input.projectType === "monthly"
+          ? "learner_monthly_projects"
+          : "learner_capstone_projects";
     const { data: project, error: projectError } = await supabase
       .from(projectTable)
       .select("id")
@@ -1190,7 +1309,7 @@ export async function submitProjectEvidence(input: {
 export async function reviewLearnerProject(input: {
   reviewerId: string;
   learnerId: string;
-  projectType: "weekly" | "monthly" | "capstone" | "team";
+  projectType: "weekly" | "monthly" | "capstone" | "capstone_milestone";
   projectId: string;
   status: "reviewed" | "requires_improvement" | "verified";
   strengths: string;
@@ -1198,6 +1317,7 @@ export async function reviewLearnerProject(input: {
   blockers: string;
   overallFeedback: string;
   actionItems: string[];
+  criterionResults: string[];
 }): Promise<Record<string, unknown>> {
   const supabase = getSupabaseAdmin();
   const { data: assignment, error: assignmentError } = await supabase
@@ -1207,45 +1327,63 @@ export async function reviewLearnerProject(input: {
     .eq("learner_id", input.learnerId)
     .eq("status", "active")
     .maybeSingle();
-  const admin = await isAdminEmail((await supabase.auth.admin.getUserById(input.reviewerId)).data.user?.email);
   if (assignmentError) throw new Error(`Could not verify project reviewer: ${assignmentError.message}`);
+  const { data: authUser, error: authUserError } = await supabase.auth.admin.getUserById(input.reviewerId);
+  if (authUserError) throw new Error(`Could not verify project reviewer: ${authUserError.message}`);
+  const admin = await isAdminEmail(authUser.user?.email);
   assertMentorOrAdmin(admin, Boolean(assignment));
-
-  const { data, error } = await supabase
-    .from("project_review_records")
-    .insert({
-      learner_id: input.learnerId,
-      reviewer_id: input.reviewerId,
-      project_type: input.projectType,
-      project_id: input.projectId,
-      review_status: input.status,
-      strengths: input.strengths || null,
-      weaknesses: input.weaknesses || null,
-      blockers: input.blockers || null,
-      overall_feedback: input.overallFeedback || null,
-      action_items: input.actionItems,
-    })
-    .select("*")
-    .single();
-  if (error || !data) throw new Error(`Could not review project: ${error?.message ?? "unknown error"}`);
 
   const table =
     input.projectType === "weekly"
       ? "learner_weekly_projects"
       : input.projectType === "monthly"
         ? "learner_monthly_projects"
-        : input.projectType === "capstone"
-          ? "learner_capstone_projects"
-          : null;
-  if (table) {
-    const { error: statusError } = await supabase
-      .from(table)
-      .update({ status: input.status, updated_at: new Date().toISOString() })
-      .eq("id", input.projectId)
-      .eq("learner_id", input.learnerId);
-    if (statusError) throw new Error(`Could not update project status: ${statusError.message}`);
+        : input.projectType === "capstone_milestone"
+          ? "learner_capstone_milestones"
+          : "learner_capstone_projects";
+  const { data: project, error: projectError } = await supabase
+    .from(table)
+    .select("id, acceptance_criteria")
+    .eq("id", input.projectId)
+    .eq("learner_id", input.learnerId)
+    .maybeSingle();
+  if (projectError) throw new Error(`Could not verify project ownership: ${projectError.message}`);
+  assertProjectReviewAccess(admin, Boolean(assignment), Boolean(project));
+  if (!project) throw new Error("Project does not belong to this learner.");
+
+  const { count: evidenceCount, error: evidenceError } = await supabase
+    .from("project_evidence")
+    .select("id", { count: "exact", head: true })
+    .eq("learner_id", input.learnerId)
+    .eq("project_type", input.projectType)
+    .eq("project_id", input.projectId);
+  if (evidenceError) throw new Error(`Could not verify project evidence: ${evidenceError.message}`);
+  if (
+    input.status === "verified"
+    && !canVerifyProject({
+      acceptanceCriteria: project.acceptance_criteria,
+      criterionResults: input.criterionResults,
+      evidenceCount: evidenceCount ?? 0,
+    })
+  ) {
+    throw new Error("A project needs submitted evidence and every acceptance criterion met before verification.");
   }
-  return data as unknown as Record<string, unknown>;
+
+  const { data, error } = await supabase.rpc("review_learner_project", {
+    p_learner_id: input.learnerId,
+    p_reviewer_id: input.reviewerId,
+    p_project_type: input.projectType,
+    p_project_id: input.projectId,
+    p_status: input.status,
+    p_strengths: input.strengths || null,
+    p_weaknesses: input.weaknesses || null,
+    p_blockers: input.blockers || null,
+    p_overall_feedback: input.overallFeedback,
+    p_action_items: input.actionItems,
+    p_criterion_results: input.criterionResults,
+  });
+  if (error || !data) throw new Error(`Could not review project: ${error?.message ?? "unknown error"}`);
+  return data as Record<string, unknown>;
 }
 
 export interface ScheduledLearnerActivity {

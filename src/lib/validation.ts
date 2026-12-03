@@ -99,10 +99,25 @@ export const roadmapHierarchySchema = z.object({
     description: z.string().trim().max(1000).optional(),
     acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
   })).min(1),
+  monthlyProjects: z.array(z.object({
+    monthNumber: z.number().int().min(1).max(12),
+    title: z.string().trim().min(3).max(150),
+    description: z.string().trim().max(1000).optional(),
+    deliverables: z.array(z.string().trim().min(1)).min(1),
+    acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
+    estimatedHours: z.number().min(0).max(1000).optional(),
+  })).min(1),
   weeklyObjectives: z.array(z.object({
     weekNumber: z.number().int().min(1).max(52),
     title: z.string().trim().min(3).max(150),
     description: z.string().trim().max(1000).optional(),
+  })).min(1),
+  weeklyProjects: z.array(z.object({
+    weekNumber: z.number().int().min(1).max(52),
+    title: z.string().trim().min(3).max(150),
+    description: z.string().trim().max(1000).optional(),
+    deliverables: z.array(z.string().trim().min(1)).min(1),
+    acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
   })).min(1),
   dailyActivities: z.array(z.object({
     dayNumber: z.number().int().min(1).max(365),
@@ -115,7 +130,17 @@ export const roadmapHierarchySchema = z.object({
     title: z.string().trim().min(3).max(150),
     problemStatement: z.string().trim().min(3).max(2000),
     deliverables: z.array(z.string().trim().min(1)).min(1),
+    acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
+    evidenceRequirements: z.array(z.string().trim().min(1)).min(1),
   }),
+  capstoneMilestones: z.array(z.object({
+    milestoneNumber: z.number().int().min(1).max(52),
+    title: z.string().trim().min(3).max(150),
+    description: z.string().trim().max(1000).optional(),
+    dueWeek: z.number().int().min(1).max(52),
+    deliverables: z.array(z.string().trim().min(1)).min(1),
+    acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
+  })).min(1),
 });
 
 export const dailyExecutionSchema = z.object({
@@ -177,12 +202,28 @@ export const recommendationActionSchema = z.object({
 
 export const projectEvidenceSchema = z.object({
   roadmapId: z.string().uuid(),
-  projectType: z.enum(["weekly", "monthly", "capstone", "team"]),
+  projectType: z.enum(["weekly", "monthly", "capstone", "capstone_milestone"]),
   projectId: z.string().uuid(),
   evidenceType: z.enum(["github_repository", "deployed_application", "document", "screenshot", "other"]),
   title: z.string().trim().min(3).max(150),
   description: z.string().trim().max(2000),
-  externalUrl: z.string().trim().url().optional().or(z.literal("")),
+  externalUrl: z.string().trim().url().refine(
+    (value) => /^https?:\/\//i.test(value),
+    "Evidence URL must use HTTP or HTTPS.",
+  ),
+});
+
+export const projectReviewSchema = z.object({
+  learnerId: z.string().uuid(),
+  projectType: z.enum(["weekly", "monthly", "capstone", "capstone_milestone"]),
+  projectId: z.string().uuid(),
+  status: z.enum(["reviewed", "requires_improvement", "verified"]),
+  strengths: z.string().trim().max(2000),
+  weaknesses: z.string().trim().max(2000),
+  blockers: z.string().trim().max(2000),
+  overallFeedback: z.string().trim().min(10).max(3000),
+  actionItems: z.string().trim().max(2000),
+  criterionResults: z.array(z.string().trim().min(1).max(500)).max(30),
 });
 
 export const registrationSchema = z.object({

@@ -14,6 +14,7 @@ import {
   rescheduleSchema,
   recommendationActionSchema,
   projectEvidenceSchema,
+  projectReviewSchema,
   submissionSchema,
   teamProjectSchema,
 } from "./validation";
@@ -153,7 +154,19 @@ describe("submission validation", () => {
           title: "Frontend foundations",
           acceptanceCriteria: ["Responsive interface delivered"],
         }],
+        monthlyProjects: [{
+          monthNumber: 1,
+          title: "Responsive web portfolio",
+          deliverables: ["Deployed application"],
+          acceptanceCriteria: ["Works on mobile"],
+        }],
         weeklyObjectives: [{ weekNumber: 1, title: "Build semantic pages" }],
+        weeklyProjects: [{
+          weekNumber: 1,
+          title: "Accessible landing page",
+          deliverables: ["Repository"],
+          acceptanceCriteria: ["Keyboard accessible"],
+        }],
         dailyActivities: [{
           dayNumber: 1,
           title: "Build a semantic page",
@@ -164,7 +177,16 @@ describe("submission validation", () => {
           title: "Frontend portfolio",
           problemStatement: "Build a demonstrable portfolio application.",
           deliverables: ["Deployed application", "Repository"],
+          acceptanceCriteria: ["Application is deployed"],
+          evidenceRequirements: ["Public deployment URL"],
         },
+        capstoneMilestones: [{
+          milestoneNumber: 1,
+          title: "Project proposal",
+          dueWeek: 1,
+          deliverables: ["Proposal document"],
+          acceptanceCriteria: ["Problem and scope are explicit"],
+        }],
       }).success,
     ).toBe(true);
   });
@@ -277,6 +299,17 @@ describe("submission validation", () => {
     ).toBe(true);
     expect(
       projectEvidenceSchema.safeParse({
+        roadmapId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        projectType: "capstone_milestone",
+        projectId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        evidenceType: "document",
+        title: "Milestone evidence",
+        description: "",
+        externalUrl: "https://example.com/milestone",
+      }).success,
+    ).toBe(true);
+    expect(
+      projectEvidenceSchema.safeParse({
         roadmapId: "bad",
         projectType: "unknown",
         projectId: "bad",
@@ -285,5 +318,54 @@ describe("submission validation", () => {
         description: "",
       }).success,
     ).toBe(false);
+    expect(
+      projectEvidenceSchema.safeParse({
+        roadmapId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        projectType: "weekly",
+        projectId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        evidenceType: "other",
+        title: "Evidence without a reference",
+        description: "",
+        externalUrl: "",
+      }).success,
+    ).toBe(false);
+    expect(
+      projectEvidenceSchema.safeParse({
+        roadmapId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        projectType: "team",
+        projectId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        evidenceType: "document",
+        title: "Team project artifact",
+        description: "",
+        externalUrl: "",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates structured mentor project reviews", () => {
+    expect(projectReviewSchema.safeParse({
+      learnerId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+      projectType: "capstone",
+      projectId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+      status: "verified",
+      strengths: "Clear delivery.",
+      weaknesses: "",
+      blockers: "",
+      overallFeedback: "Strong work with thoughtful testing.",
+      actionItems: "Add deployment notes.",
+      criterionResults: ["Working application", "Automated tests"],
+    }).success).toBe(true);
+    expect(projectReviewSchema.safeParse({
+      learnerId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+      projectType: "team",
+      projectId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+      status: "verified",
+      strengths: "",
+      weaknesses: "",
+      blockers: "",
+      overallFeedback: "",
+      actionItems: "",
+      criterionResults: [],
+    }).success).toBe(false);
   });
 });

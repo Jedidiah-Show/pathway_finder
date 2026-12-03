@@ -66,6 +66,12 @@ activities, projects, evidence, reviews and next actions.
 | `0003_milestone3_execution.sql` | normalized activities, activity history, daily execution logs | Present in source | Confirmed applied; live RLS/runtime not verified |
 | `0004_milestone5_6_reviews_mentorship.sql` | improvement actions and mentor policies | Present in source | Confirmed applied; live RLS/runtime not verified |
 | `0005_milestone7_team_projects.sql` | team projects, members and milestones | Present in source | Confirmed applied; live RLS/runtime not verified |
+| `0006_phase1_roadmap_hierarchy.sql` | normalized roadmap template hierarchy | Present in source | Confirmed applied; live hierarchy assignment not verified |
+| `0007_phase1_learner_projects.sql` | learner monthly, weekly, capstone projects and milestones | Present in source | Confirmed applied; live conversion not verified |
+| `0008_phase1_daily_scheduling.sql` | scheduled dates, dependencies and reschedule history | Present in source | Confirmed applied; live date/dependency behavior not verified |
+| `0009_phase1_review_outputs.sql` | review summaries, evidence gaps and recommendations | Present in source | Confirmed applied; live recommendation behavior not verified |
+| `0010_phase3_project_evidence.sql` | project evidence and review records | Present in source | **Not yet confirmed applied** |
+| `0011_phase3_atomic_project_reviews.sql` | capstone-milestone evidence, acceptance results and atomic mentor review | Present in source | **Not yet applied/verified; requires 0010 first** |
 
 No migration in this reconciliation is destructive. Existing assessment,
 roadmap and execution records are preserved.
@@ -112,6 +118,9 @@ programme start, duration and availability are known.
   weekly objectives/projects, daily activities and capstone milestones.
 - Hierarchy rows include published-template and administrator RLS policies.
 - `/admin/roadmaps` accepts and validates complete hierarchy JSON.
+- Template authoring persists monthly/weekly project deliverables and acceptance
+  criteria, capstone acceptance/evidence requirements, and numbered capstone
+  milestone definitions.
 - Published templates reject in-place hierarchy edits.
 - Published assignments load and snapshot the complete hierarchy.
 - New assignments seed normalized dated learner activities from template data.
@@ -187,15 +196,30 @@ programme start, duration and availability are known.
 - Live schema behavior for JSON dependency arrays.
 - Cross-roadmap and cyclic dependency edge cases.
 
-## Phase 3 project progression
+## Phase 3 project progression and capstone review
 
-**Implemented, migration not yet applied:**
-- `0010_phase3_project_evidence.sql` adds project evidence and project review records.
-- Learners can submit evidence against weekly, monthly or capstone projects.
-- Assigned mentors/admins can review and verify project status.
-- Mentor dashboard displays project review controls.
+**Implemented in source; live database is migration-gated:**
+- `0010_phase3_project_evidence.sql` adds project evidence and review records.
+- `0011_phase3_atomic_project_reviews.sql` records acceptance-criteria results,
+  adds capstone-milestone evidence/reviews, and makes review persistence and
+  project status updates atomic.
+- Learners can submit URL-backed evidence against weekly/monthly/capstone
+  projects and individual capstone milestones. Upload storage is not implemented.
+- Evidence submission verifies the authenticated learner, owned roadmap,
+  project/milestone owner and roadmap relationship. Learner-submitted IDs are
+  never used as the authorization identity.
+- Mentor review verifies administrator allowlisting or an active assignment to
+  the target learner, then confirms the referenced project belongs to that learner.
+- Mentors submit strengths, gaps, blockers, actionable feedback, next actions
+  and criterion results. Verification is rejected unless all configured criteria
+  are checked and a URL-backed or stored evidence record exists.
+- The learner and mentor workspaces show capstone milestones, submitted evidence
+  and latest review status/feedback.
+- Team projects remain outside these learner-roadmap evidence/review actions;
+  they require a separate membership-aware workflow.
 
-**Not yet verified:**
-- Migration 0010 live application.
-- Project evidence RLS and storage policy integration.
-- Capstone milestone review and evidence completeness.
+**Not yet verified / remaining risks:**
+- Migration `0010` has not been confirmed applied; `0011` depends on it.
+- Live evidence/review RLS, mentor/admin authorization and multi-user isolation
+  still require verification against the Supabase project.
+- Evidence is link-only until a storage upload flow and storage policies exist.

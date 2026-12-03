@@ -556,7 +556,8 @@ export default async function LearnPage() {
                       ...projectRecords.weekly.map((project) => ({ project, type: "weekly" as const })),
                       ...projectRecords.monthly.map((project) => ({ project, type: "monthly" as const })),
                       ...projectRecords.capstones.map((project) => ({ project, type: "capstone" as const })),
-                    ].slice(0, 6).map(({ project, type }) => (
+                      ...projectRecords.capstoneMilestones.map((project) => ({ project, type: "capstone_milestone" as const })),
+                    ].map(({ project, type }) => (
                       <form
                         key={`${type}-${String(project.id)}`}
                         action={submitProjectEvidenceAction}
@@ -567,7 +568,19 @@ export default async function LearnPage() {
                         <input type="hidden" name="projectId" value={String(project.id)} />
                         <div className="sm:col-span-2">
                           <p className="text-sm font-medium">{String(project.title)}</p>
-                          <p className="mt-1 text-xs text-muted-foreground">{type} project</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {type === "capstone_milestone" ? "Capstone milestone" : `${type} project`} · {String(project.status)}
+                          </p>
+                          {Array.isArray(project.deliverables) && project.deliverables.length > 0 ? (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Deliverables: {project.deliverables.filter((item): item is string => typeof item === "string").join(", ")}
+                            </p>
+                          ) : null}
+                          {Array.isArray(project.acceptance_criteria) && project.acceptance_criteria.length > 0 ? (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Acceptance criteria: {project.acceptance_criteria.filter((item): item is string => typeof item === "string").join("; ")}
+                            </p>
+                          ) : null}
                         </div>
                         <Select name="evidenceType" defaultValue="github_repository">
                           <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
@@ -580,7 +593,7 @@ export default async function LearnPage() {
                           </SelectContent>
                         </Select>
                         <Input name="title" required minLength={3} maxLength={150} placeholder="Evidence title" className="h-8 text-xs" />
-                        <Input name="externalUrl" type="url" placeholder="Evidence URL" className="h-8 text-xs sm:col-span-2" />
+                        <Input name="externalUrl" type="url" required placeholder="Evidence URL (HTTP or HTTPS)" className="h-8 text-xs sm:col-span-2" />
                         <Input name="description" maxLength={2000} placeholder="Short description" className="h-8 text-xs sm:col-span-2" />
                         <div className="sm:col-span-2">
                           <Button type="submit" size="sm" variant="outline">Submit project evidence</Button>

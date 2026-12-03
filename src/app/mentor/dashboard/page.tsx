@@ -20,7 +20,7 @@ import {
   reviewLearnerProject,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient, getAdminUser } from "@/lib/supabase/server";
-import { improvementActionSchema } from "@/lib/validation";
+import { improvementActionSchema, projectReviewSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -91,29 +91,31 @@ async function reviewProjectAction(formData: FormData) {
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/admin/login");
-  const learnerId = String(formData.get("learnerId") ?? "");
-  const projectType = String(formData.get("projectType") ?? "");
-  const projectId = String(formData.get("projectId") ?? "");
-  const status = String(formData.get("status") ?? "");
-  if (
-    !learnerId ||
-    !["weekly", "monthly", "capstone"].includes(projectType) ||
-    !projectId ||
-    !["reviewed", "requires_improvement", "verified"].includes(status)
-  ) {
-    throw new Error("Invalid project review.");
-  }
+  const parsed = projectReviewSchema.safeParse({
+    learnerId: formData.get("learnerId"),
+    projectType: formData.get("projectType"),
+    projectId: formData.get("projectId"),
+    status: formData.get("status"),
+    strengths: formData.get("strengths") ?? "",
+    weaknesses: formData.get("weaknesses") ?? "",
+    blockers: formData.get("blockers") ?? "",
+    overallFeedback: formData.get("overallFeedback") ?? "",
+    actionItems: formData.get("actionItems") ?? "",
+    criterionResults: formData.getAll("criterionResults"),
+  });
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid project review.");
   await reviewLearnerProject({
     reviewerId: user.id,
-    learnerId,
-    projectType: projectType as "weekly" | "monthly" | "capstone",
-    projectId,
-    status: status as "reviewed" | "requires_improvement" | "verified",
-    strengths: String(formData.get("strengths") ?? ""),
-    weaknesses: String(formData.get("weaknesses") ?? ""),
-    blockers: String(formData.get("blockers") ?? ""),
-    overallFeedback: String(formData.get("overallFeedback") ?? ""),
-    actionItems: [],
+    learnerId: parsed.data.learnerId,
+    projectType: parsed.data.projectType,
+    projectId: parsed.data.projectId,
+    status: parsed.data.status,
+    strengths: parsed.data.strengths,
+    weaknesses: parsed.data.weaknesses,
+    blockers: parsed.data.blockers,
+    overallFeedback: parsed.data.overallFeedback,
+    actionItems: parsed.data.actionItems.split("\n").map((item) => item.trim()).filter(Boolean),
+    criterionResults: parsed.data.criterionResults,
   });
   redirect("/mentor/dashboard");
 }
@@ -297,24 +299,105 @@ export default async function MentorDashboardPage() {
                       ...learner.projects.weekly.map((project) => ({ project, type: "weekly" as const })),
                       ...learner.projects.monthly.map((project) => ({ project, type: "monthly" as const })),
                       ...learner.projects.capstones.map((project) => ({ project, type: "capstone" as const })),
-                    ].map(({ project, type }) => (
-                      <div key={`${type}-${String(project.id)}`} className="flex flex-col gap-2 border-t border-white/10 pt-2 first:border-0 first:pt-0">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm">{String(project.title)}</span>
-                          <Badge variant="outline">{type} · {String(project.status)}</Badge>
+                      ...learner.projects.capstoneMilestones.map((project) => ({ project, type: "capstone_milestone" as const })),
+                    ].map(({ project, type }) => {
+                      const typeLabel = type === "capstone_milestone" ? "capstone milestone" : type;
+                      const latestReview = learner.projects?.reviews.find(
+                        (review) => review.project_type === type && review.project_id === project.id,
+                      );
+                      const projectEvidence = (learner.projects?.evidence ?? []).filter(
+                        (evidence) => evidence.project_type === type && evidence.project_id === project.id,
+                      );
+                      return (
+                        <div key={`${type}-${String(project.id)}`} className="flex flex-col gap-2 border-t border-white/10 pt-2 first:border-0 first:pt-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm">{String(project.title)}</span>
+                            <Badge variant="outline">
+                              {typeLabel} · {String(latestReview?.review_status ?? project.status)}
+                            </Badge>
+                          </div>
+                          {typeof latestReview?.overall_feedback === "string" ? (
+                            <p className="text-xs text-muted-foreground">{latestReview.overall_feedback}</p>
+                          ) : null}
+                          <div className="space-y-1 text-xs text-muted-foreground">
+                            {projectEvidence.map((evidence) => (
+                              <a
+                                key={String(evidence.id)}
+                                href={typeof evidence.external_url === "string" ? evidence.external_url : undefined}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block text-primary underline"
+                              >
+                                {String(evidence.title)}
+                              </a>
+                            ))}
+                            {projectEvidence.length === 0 ? <p>No evidence submitted.</p> : null}
+                          </div>
+                          {String(project.status) !== "verified" ? (
+                            <form action={reviewProjectAction} className="grid gap-2 rounded-md border border-white/10 p-2">
+                              <input type="hidden" name="learnerId" value={learner.id} />
+                              <input type="hidden" name="projectType" value={type} />
+                              <input type="hidden" name="projectId" value={String(project.id)} />
+                              {Array.isArray(project.acceptance_criteria) ? (
+                                <fieldset className="grid gap-1">
+                                  <legend className="text-xs font-medium">Acceptance criteria</legend>
+                                  {(project.acceptance_criteria as unknown[])
+                                    .filter((criterion): criterion is string => typeof criterion === "string")
+                                    .map((criterion, index) => (
+                                      <label key={`${index}-${criterion}`} className="flex items-start gap-2 text-xs">
+                                        <input type="checkbox" name="criterionResults" value={criterion} />
+                                        <span>{criterion}</span>
+                                      </label>
+                                    ))}
+                                </fieldset>
+                              ) : null}
+                              <textarea
+                                name="strengths"
+                                maxLength={2000}
+                                placeholder="Strengths observed"
+                                aria-label="Strengths observed"
+                                className="min-h-16 rounded-md border border-white/10 bg-white/[0.02] p-2 text-xs"
+                              />
+                              <textarea
+                                name="weaknesses"
+                                maxLength={2000}
+                                placeholder="Gaps or weaknesses"
+                                aria-label="Gaps or weaknesses"
+                                className="min-h-16 rounded-md border border-white/10 bg-white/[0.02] p-2 text-xs"
+                              />
+                              <textarea
+                                name="blockers"
+                                maxLength={2000}
+                                placeholder="Blockers"
+                                aria-label="Blockers"
+                                className="min-h-16 rounded-md border border-white/10 bg-white/[0.02] p-2 text-xs"
+                              />
+                              <textarea
+                                name="overallFeedback"
+                                required
+                                minLength={10}
+                                maxLength={3000}
+                                placeholder="Actionable feedback (at least 10 characters)"
+                                aria-label="Actionable feedback"
+                                className="min-h-20 rounded-md border border-white/10 bg-white/[0.02] p-2 text-xs"
+                              />
+                              <textarea
+                                name="actionItems"
+                                maxLength={2000}
+                                placeholder="Next actions, one per line"
+                                aria-label="Next actions, one per line"
+                                className="min-h-16 rounded-md border border-white/10 bg-white/[0.02] p-2 text-xs"
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="submit" name="status" value="reviewed" size="sm" variant="outline">Mark reviewed</Button>
+                                <Button type="submit" name="status" value="verified" size="sm">Verify</Button>
+                                <Button type="submit" name="status" value="requires_improvement" size="sm" variant="outline">Needs improvement</Button>
+                              </div>
+                            </form>
+                          ) : null}
                         </div>
-                        {String(project.status) !== "verified" ? (
-                          <form action={reviewProjectAction} className="flex flex-wrap gap-2">
-                            <input type="hidden" name="learnerId" value={learner.id} />
-                            <input type="hidden" name="projectType" value={type} />
-                            <input type="hidden" name="projectId" value={String(project.id)} />
-                            <Button type="submit" name="status" value="reviewed" size="sm" variant="outline">Mark reviewed</Button>
-                            <Button type="submit" name="status" value="verified" size="sm">Verify</Button>
-                            <Button type="submit" name="status" value="requires_improvement" size="sm" variant="outline">Needs improvement</Button>
-                          </form>
-                        ) : null}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : null}
                 <form action={createAction} className="grid gap-2 rounded-lg border border-white/10 p-3 sm:grid-cols-2">
