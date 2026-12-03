@@ -318,9 +318,12 @@ scheduled reviews were not re-verified against the live project.
   cap + exponential backoff, `dispatchCandidates` (in-app always persisted;
   email never blocks in-app).
 - Email — vendor-independent `EmailProvider`; `NoopEmailProvider` default
-  (unconfigured => email skipped, in-app unaffected); `WebhookEmailProvider`
+  (unconfigured => email skipped, in-app unaffected); **native
+  `ResendEmailProvider`** (`EMAIL_PROVIDER=resend`, `RESEND_API_KEY`,
+  `EMAIL_FROM`, optional `RESEND_API_URL`); `WebhookEmailProvider`
   (env-configured relay, token from env); email previews never include private
-  evidence/review content; recipient email resolved server-side, never logged.
+  evidence/review content; recipient email resolved server-side, never logged;
+  sender must be verified on provider.
 - Protected scheduler `/api/cron/notifications` (GET+POST) — server-only
   `CRON_SECRET` (`Authorization: Bearer` / `x-cron-secret`); per-learner
   timezone; respects preferences + quiet hours; generates from real

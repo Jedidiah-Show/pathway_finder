@@ -59,9 +59,46 @@ export class WebhookEmailProvider implements EmailProvider {
   }
 }
 
+/** Native Resend adapter (https://resend.com). API key from env. */
+export class ResendEmailProvider implements EmailProvider {
+  readonly name = "resend";
+  constructor(
+    private readonly apiKey: string,
+    private readonly sender: string,
+    private readonly baseUrl = "https://api.resend.com",
+  ) {}
+
+  async send(message: EmailMessage): Promise<EmailSendResult> {
+    try {
+      const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/emails`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
+        body: JSON.stringify({
+          from: this.sender,
+          to: [message.to],
+          subject: message.subject,
+          text: message.text,
+          ...(message.html ? { html: message.html } : {}),
+        }),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        return { ok: false, error: `Resend responded ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}` };
+      }
+      const data = (await response.json().catch(() => ({}))) as { id?: string };
+      return { ok: true, providerMessageId: data.id };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "Email send failed" };
+    }
+  }
+}
+
 export function createEmailProvider(env: NodeJS.ProcessEnv = process.env): EmailProvider {
   const provider = (env.EMAIL_PROVIDER ?? "").toLowerCase();
   const sender = env.EMAIL_FROM ?? "Pathfinder <notifications@pathfinder.local>";
+  if (provider === "resend" && (env.RESEND_API_KEY ?? env.EMAIL_API_KEY)) {
+    return new ResendEmailProvider(env.RESEND_API_KEY ?? env.EMAIL_API_KEY!, sender, env.RESEND_API_URL ?? "https://api.resend.com");
+  }
   if (provider === "webhook" && env.EMAIL_WEBHOOK_URL) {
     return new WebhookEmailProvider(env.EMAIL_WEBHOOK_URL, env.EMAIL_WEBHOOK_TOKEN ?? null, sender);
   }
