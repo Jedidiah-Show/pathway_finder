@@ -369,7 +369,11 @@ Migration 0013 + 0014 applied by owner; applied migrations not re-verified live.
   (cannot verify a Vercel-hosted domain in Resend).
 - `EMAIL_FROM` set to `Pathfinder <onboarding@resend.dev>` (Resend test mode;
   test recipient must be the Resend account email) until a paid, verified
-  sending domain is added. Not live-verified end-to-end yet.
+  sending domain is added.
+- Email `/api/notifications/test-email` after switch: `providerName=resend`,
+  `ok=true`, `providerMessageId=01a23ddb-3a6a-7b63-9262-5cd5d32f3f79`,
+  `error=null`. **Email end-to-end verified in Resend test mode.**
+  Scheduler `emailed>0` not yet observed (requires `email_enabled=true`).
 Browser push deferred per plan.
 
 ## Phase 6 AI-assisted daily driver and reviewer (Milestone 5)
