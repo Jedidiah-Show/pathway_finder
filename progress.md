@@ -74,7 +74,7 @@ activities, projects, evidence, reviews and next actions.
 | `0011_phase3_atomic_project_reviews.sql` | capstone-milestone evidence, acceptance results and atomic mentor review | Present in source | **Confirmed applied by owner; runtime/RLS not independently verified** |
 | `0012_phase3_activity_project_links.sql` | daily activity → weekly project → monthly/capstone links, same-roadmap guards | Present in source | Ordered apply + trigger logic verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live RLS/runtime not independently verified** |
 | `0013_phase4_review_integrity.sql` | unique scheduled review per learner + type + period (partial unique index) | Present in source | Ordered apply + duplicate rejection verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live runtime not independently verified** |
-| `0015_phase7_team_project_feedback.sql` | `team_project_feedback` + RLS membership + peer review | Present in source | Pending owner application; not live-verified |
+| `0015_phase7_team_project_feedback.sql` | `team_project_feedback` + RLS membership + peer review | Present in source | **confirmed applied by owner; live RLS/runtime not independently verified** |
 | `0014_phase5_notifications.sql` | `notifications`, `notification_preferences`, `notification_deliveries` + RLS + idempotency + read-only column grant | Present in source | Ordered apply + idempotency verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live RLS/runtime not independently verified** |
 
 No migration in this reconciliation is destructive. Existing assessment,
@@ -104,7 +104,8 @@ milestone order:
 4. Mentor and peer review improvements (Milestone 7 / Phase 7): mentor queue,
    real progress, secured assignMentor, team project feedback/peer review +
    notifications implemented (migration 0015); live verification pending.
-5. Milestone 8 dashboards and reporting are partial and unverified.
+5. Milestone 8 dashboards and reporting: admin integrated reporting + learner/m
+   entor surfaces implemented; live verification pending.
 
 ## Phase 1 preparation
 
@@ -459,3 +460,28 @@ AI-assisted review persistence with `ai_assisted=true` not exercised live.
 **Not yet verified:** live migration `0015`; live RLS; peer-review notifications
 end-to-end; `project_assignment_received`/`project_milestone_due` emission;
 live `emailed>0` scheduler observation. Suite 16/103; typecheck + build pass.
+
+## Phase 8 integrated dashboards and reporting (Milestone 8)
+
+**Implemented; no migration; read-only:**
+
+- `getNotificationDeliveryHealth()` — notification + unread counts; delivery
+  `channel:status` breakdown; failed/retrying email. Persisted; server-only.
+- `getProjectProgressSummary()` — monthly/weekly/capstone/capstone-milestone/
+  team counts by persisted `status`. **No arbitrary %.**
+- `getReviewCompletionSummary()` — `reviews` by type; `project_review_records`
+  by status; capstone-milestone split; pending recommendations; verified count.
+- `/admin` renders integrated reporting alongside existing paginated
+  `getAdminSnapshot` (pages 1000s; byExperience/byAvailability/byFirstChoice
+  pathway distribution; cohort summaries; **admin-only** route guard) +
+  notification health + project + review. `Promise.allSettled` so a failing
+  panel doesn't blank the dashboard.
+- **Learner** `/today` + `/learn` integrated; `/today` adds unread-notifications
+  badge + pending reviews + next action + project/capstone context.
+- **Mentor** `/mentor/dashboard` + review queue (Phase 7).
+- **Authorization:** admin reporting on protected admin route; counts from
+  persisted records; no cross-learner leakage; efficient `head` counts +
+  `limit`s; **not live-verified**. Scheduled-review duplication etc unaffected.
+
+**Not yet verified:** live counts on Supabase; full pagination beyond `limit`
+on status breakdowns (counts use `head`); Milestone-9 QA pending.

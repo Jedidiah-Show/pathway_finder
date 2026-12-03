@@ -17,6 +17,9 @@ import {
   getAdminSnapshot,
   getCohortPerformanceSummaries,
   getCohorts,
+  getNotificationDeliveryHealth,
+  getProjectProgressSummary,
+  getReviewCompletionSummary,
   type CohortPerformanceSummary,
   type CohortRecord,
 } from "@/lib/supabase/admin";
@@ -38,12 +41,23 @@ export default async function AdminDashboardPage() {
   let snapshot;
   let cohorts: CohortRecord[] = [];
   let cohortSummaries: CohortPerformanceSummary[] = [];
+  let notifHealth: Awaited<ReturnType<typeof getNotificationDeliveryHealth>> | null = null;
+  let projectProgress: Awaited<ReturnType<typeof getProjectProgressSummary>> | null = null;
+  let reviewCompletion: Awaited<ReturnType<typeof getReviewCompletionSummary>> | null = null;
   try {
     [snapshot, cohorts, cohortSummaries] = await Promise.all([
       getAdminSnapshot(),
       getCohorts(),
       getCohortPerformanceSummaries(),
     ]);
+    const extras = await Promise.allSettled([
+      getNotificationDeliveryHealth(),
+      getProjectProgressSummary(),
+      getReviewCompletionSummary(),
+    ]);
+    notifHealth = extras[0].status === "fulfilled" ? extras[0].value : null;
+    projectProgress = extras[1].status === "fulfilled" ? extras[1].value : null;
+    reviewCompletion = extras[2].status === "fulfilled" ? extras[2].value : null;
   } catch (error) {
     console.error("Admin dashboard failed", error);
     return (
@@ -231,6 +245,48 @@ export default async function AdminDashboardPage() {
           <SubmissionsTable rows={rows} />
         )}
       </section>
+      {/* Phase 8 integrated reporting (Milestone 8) */}
+      <div className="mt-8 grid gap-4 md:grid-cols-3">
+        <Card className="card-surface">
+          <CardHeader className="pb-2"><CardTitle className="text-base">Notification delivery health</CardTitle></CardHeader>
+          <CardContent className="space-y-1 text-sm">
+            {notifHealth ? (
+              <>
+                <p>{notifHealth.totalNotifications} notifications · {notifHealth.unreadNotifications} unread</p>
+                <p className="text-muted-foreground">Email failed: {notifHealth.failedEmail} · retrying: {notifHealth.retryingEmail}</p>
+                {Object.entries(notifHealth.byChannelStatus).map(([k, v]) => <p key={k} className="text-xs text-muted-foreground">{k}: {v}</p>)}
+              </>
+            ) : <p className="text-muted-foreground">Unavailable.</p>}
+          </CardContent>
+        </Card>
+        <Card className="card-surface">
+          <CardHeader className="pb-2"><CardTitle className="text-base">Project progress</CardTitle></CardHeader>
+          <CardContent className="space-y-1 text-sm">
+            {projectProgress ? (
+              <>
+                <p className="text-xs text-muted-foreground">Monthly {JSON.stringify(projectProgress.monthly)}</p>
+                <p className="text-xs text-muted-foreground">Weekly {JSON.stringify(projectProgress.weekly)}</p>
+                <p className="text-xs text-muted-foreground">Capstone {JSON.stringify(projectProgress.capstone)}</p>
+                <p className="text-xs text-muted-foreground">Milestones {JSON.stringify(projectProgress.capstoneMilestones)}</p>
+                <p className="text-xs text-muted-foreground">Team {JSON.stringify(projectProgress.teamProjects)}</p>
+              </>
+            ) : <p className="text-muted-foreground">Unavailable.</p>}
+          </CardContent>
+        </Card>
+        <Card className="card-surface">
+          <CardHeader className="pb-2"><CardTitle className="text-base">Review completion</CardTitle></CardHeader>
+          <CardContent className="space-y-1 text-sm">
+            {reviewCompletion ? (
+              <>
+                <p className="text-xs text-muted-foreground">Reviews {JSON.stringify(reviewCompletion.reviewsByType)}</p>
+                <p className="text-xs text-muted-foreground">Project reviews {JSON.stringify(reviewCompletion.projectReviewsByStatus)}</p>
+                <p className="text-xs text-muted-foreground">Capstone milestones {JSON.stringify(reviewCompletion.capstoneMilestoneReviewsByStatus)}</p>
+                <p className="text-xs text-muted-foreground">Pending recommendations: {reviewCompletion.pendingRecommendations} · verified projects: {reviewCompletion.mentorVerifiedProjects}</p>
+              </>
+            ) : <p className="text-muted-foreground">Unavailable.</p>}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

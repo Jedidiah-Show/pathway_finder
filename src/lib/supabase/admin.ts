@@ -3509,3 +3509,99 @@ export async function getTeamProjectFeedback(projectId: string, authUserId: stri
   if (error) throw new Error(`Could not load feedback: ${error.message}`);
   return (data ?? []) as unknown as TeamProjectFeedbackRecord[];
 }
+
+export interface NotificationDeliveryHealth {
+  totalNotifications: number;
+  unreadNotifications: number;
+  byChannelStatus: Record<string, number>;
+  failedEmail: number;
+  retryingEmail: number;
+}
+
+/** Notification delivery health from persisted records (admin only). */
+export async function getNotificationDeliveryHealth(): Promise<NotificationDeliveryHealth> {
+  const supabase = getSupabaseAdmin();
+  const { count: totalNotifications } = await supabase.from("notifications").select("id", { count: "exact", head: true });
+  const { count: unreadNotifications } = await supabase.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null);
+  const { data: deliveries } = await supabase.from("notification_deliveries").select("channel, status").limit(5000);
+  const byChannelStatus: Record<string, number> = {};
+  let failedEmail = 0, retryingEmail = 0;
+  for (const d of (deliveries ?? []) as Array<{ channel: string; status: string }>) {
+    const key = `${d.channel}:${d.status}`;
+    byChannelStatus[key] = (byChannelStatus[key] ?? 0) + 1;
+    if (d.channel === "email" && d.status === "failed") failedEmail += 1;
+    if (d.channel === "email" && d.status === "retrying") retryingEmail += 1;
+  }
+  return { totalNotifications: totalNotifications ?? 0, unreadNotifications: unreadNotifications ?? 0, byChannelStatus, failedEmail, retryingEmail };
+}
+
+export interface ProjectProgressSummary {
+  monthly: Record<string, number>;
+  weekly: Record<string, number>;
+  capstone: Record<string, number>;
+  capstoneMilestones: Record<string, number>;
+  teamProjects: Record<string, number>;
+}
+
+function tally(rows: Array<{ status?: string | null }> | null, into: Record<string, number>): void {
+  for (const row of rows ?? []) {
+    const key = row.status ?? "unknown";
+    into[key] = (into[key] ?? 0) + 1;
+  }
+}
+
+/** Project progress by persisted status (no arbitrary %). */
+export async function getProjectProgressSummary(): Promise<ProjectProgressSummary> {
+  const supabase = getSupabaseAdmin();
+  const [monthly, weekly, capstone, milestones, team] = await Promise.all([
+    supabase.from("learner_monthly_projects").select("status").limit(5000),
+    supabase.from("learner_weekly_projects").select("status").limit(5000),
+    supabase.from("learner_capstone_projects").select("status").limit(5000),
+    supabase.from("learner_capstone_milestones").select("status").limit(5000),
+    supabase.from("team_projects").select("status").limit(5000),
+  ]);
+  const summary: ProjectProgressSummary = { monthly: {}, weekly: {}, capstone: {}, capstoneMilestones: {}, teamProjects: {} };
+  tally(monthly.data as Array<{ status: string }> | null, summary.monthly);
+  tally(weekly.data as Array<{ status: string }> | null, summary.weekly);
+  tally(capstone.data as Array<{ status: string }> | null, summary.capstone);
+  tally(milestones.data as Array<{ status: string }> | null, summary.capstoneMilestones);
+  tally(team.data as Array<{ status: string }> | null, summary.teamProjects);
+  return summary;
+}
+
+export interface ReviewCompletionSummary {
+  reviewsByType: Record<string, number>;
+  projectReviewsByStatus: Record<string, number>;
+  capstoneMilestoneReviewsByStatus: Record<string, number>;
+  pendingRecommendations: number;
+  mentorVerifiedProjects: number;
+}
+
+/** Review completion from persisted records. */
+export async function getReviewCompletionSummary(): Promise<ReviewCompletionSummary> {
+  const supabase = getSupabaseAdmin();
+  const [reviews, projectReviews, recommendations] = await Promise.all([
+    supabase.from("reviews").select("review_type").limit(5000),
+    supabase.from("project_review_records").select("review_status, project_type").limit(5000),
+    supabase.from("review_recommendations").select("id", { count: "exact", head: true }).eq("status", "pending"),
+  ]);
+  const reviewsByType: Record<string, number> = {};
+  for (const r of (reviews.data ?? []) as Array<{ review_type: string }>) reviewsByType[r.review_type] = (reviewsByType[r.review_type] ?? 0) + 1;
+  const projectReviewsByStatus: Record<string, number> = {};
+  const capstoneMilestoneReviewsByStatus: Record<string, number> = {};
+  for (const r of (projectReviews.data ?? []) as Array<{ review_status: string; project_type: string }>) {
+    if (r.project_type === "capstone_milestone") {
+      capstoneMilestoneReviewsByStatus[r.review_status] = (capstoneMilestoneReviewsByStatus[r.review_status] ?? 0) + 1;
+    } else {
+      projectReviewsByStatus[r.review_status] = (projectReviewsByStatus[r.review_status] ?? 0) + 1;
+    }
+  }
+  const verified = (projectReviewsByStatus["verified"] ?? 0) + (capstoneMilestoneReviewsByStatus["verified"] ?? 0);
+  return {
+    reviewsByType,
+    projectReviewsByStatus,
+    capstoneMilestoneReviewsByStatus,
+    pendingRecommendations: recommendations.count ?? 0,
+    mentorVerifiedProjects: verified,
+  };
+}

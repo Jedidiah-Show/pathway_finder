@@ -21,6 +21,7 @@ import {
   getReviewsForLearner,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { countUnreadNotifications } from "@/lib/notifications/service";
 import { rescheduleSchema } from "@/lib/validation";
 import { rankNextActivities } from "@/lib/roadmaps/today";
 
@@ -135,6 +136,7 @@ export default async function TodayPage() {
   if (!learner) redirect("/learn");
 
   const todayKey = new Date().toISOString().slice(0, 10);
+  const unreadNotifications = await countUnreadNotifications(user.id).catch(() => 0);
   const [plan, recommendations, roadmaps, evidence] = await Promise.all([
     getLearnerTodayActivities(learner.id, todayKey).catch(() => ({
       today: [],
@@ -196,6 +198,7 @@ export default async function TodayPage() {
             })}
           </p>
         </div>
+        <a href="/notifications" className="ml-auto rounded-md border border-white/10 px-3 py-2 text-sm text-muted-foreground hover:text-foreground">{unreadNotifications} unread</a>
       </div>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
