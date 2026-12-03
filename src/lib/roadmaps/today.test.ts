@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupTodayActivities, missingDependencies } from "./today";
+import { groupTodayActivities, missingDependencies, rankNextActivities } from "./today";
 
 describe("Today activity grouping", () => {
   it("separates today, overdue and upcoming work", () => {
@@ -33,5 +33,14 @@ describe("Today activity grouping", () => {
         ],
       ),
     ).toEqual(["b"]);
+  });
+
+  it("ranks blocked and overdue work ahead of future work", () => {
+    const ranked = rankNextActivities([
+      { id: "future", priority: 1, scheduledDate: "2026-12-05", dueDate: null, status: "planned", blocked: false },
+      { id: "overdue", priority: 2, scheduledDate: "2026-12-02", dueDate: null, status: "in_progress", blocked: true },
+      { id: "today", priority: 2, scheduledDate: "2026-12-03", dueDate: null, status: "planned", blocked: false },
+    ], "2026-12-03");
+    expect(ranked[0].id).toBe("overdue");
   });
 });

@@ -9,15 +9,18 @@ import { Label } from "@/components/ui/label";
 import {
   ensureLearner,
   getLearnerRoadmaps,
+  getLearnerProjectRecords,
   getLearnerTodayActivities,
   getReviewRecommendations,
   rescheduleLearnerActivity,
   setLearnerActivityBlocker,
   setLearnerActivityPriority,
   updateLearnerRoadmapActivityStatus,
+  getEvidenceForLearner,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { rescheduleSchema } from "@/lib/validation";
+import { rankNextActivities } from "@/lib/roadmaps/today";
 
 export const dynamic = "force-dynamic";
 
@@ -113,7 +116,7 @@ export default async function TodayPage() {
   if (!learner) redirect("/learn");
 
   const todayKey = new Date().toISOString().slice(0, 10);
-  const [plan, recommendations, roadmaps] = await Promise.all([
+  const [plan, recommendations, roadmaps, evidence] = await Promise.all([
     getLearnerTodayActivities(learner.id, todayKey).catch(() => ({
       today: [],
       overdue: [],
@@ -121,8 +124,43 @@ export default async function TodayPage() {
     })),
     getReviewRecommendations(learner.id).catch(() => []),
     getLearnerRoadmaps(learner.id).catch(() => []),
+    getEvidenceForLearner(learner.id).catch(() => []),
   ]);
   const roadmapId = roadmaps[0]?.id ?? "";
+  let projectSummary = { monthly: 0, weekly: 0, capstones: 0 };
+  if (roadmapId) {
+    try {
+      const projects = await getLearnerProjectRecords(learner.id, roadmapId);
+      projectSummary = {
+        monthly: projects.monthly.length,
+        weekly: projects.weekly.length,
+        capstones: projects.capstones.length,
+      };
+    } catch (error) {
+      console.error("Project summary unavailable", error);
+    }
+  }
+  const evidenceGapIds = new Set(
+    evidence
+      .filter((item) => item.review_status !== "reviewed")
+      .map((item) => item.activity_id),
+  );
+  const rankedWork = rankNextActivities(
+    [...plan.overdue, ...plan.today].map((activity) => ({
+      id: activity.id,
+      priority: activity.priority,
+      scheduledDate: activity.scheduled_date,
+      dueDate: activity.due_date,
+      status: activity.status,
+      blocked: activity.blocked,
+    })),
+    todayKey,
+    evidenceGapIds,
+  );
+  const rankedWorkIds = new Set(rankedWork.map((activity) => activity.id));
+  const rankedActivities = [...rankedWorkIds]
+    .map((id) => [...plan.overdue, ...plan.today].find((activity) => activity.id === id))
+    .filter((activity): activity is (typeof plan.today)[number] => Boolean(activity));
 
   return (
     <div className="container max-w-5xl py-10 sm:py-14">
@@ -163,9 +201,14 @@ export default async function TodayPage() {
       <Card className="card-surface mt-6">
         <CardHeader className="pb-3"><CardTitle className="text-sm">Priority work</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          {[...plan.overdue, ...plan.today].sort((a, b) => a.priority - b.priority).length === 0 ? (
+          <div className="flex flex-wrap gap-2 text-xs">
+            <Badge variant="outline">{projectSummary.monthly} monthly projects</Badge>
+            <Badge variant="outline">{projectSummary.weekly} weekly projects</Badge>
+            <Badge variant="outline">{projectSummary.capstones} capstones</Badge>
+          </div>
+          {rankedActivities.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">No work is due today or overdue.</p>
-          ) : [...plan.overdue, ...plan.today].sort((a, b) => a.priority - b.priority).map((activity) => (
+          ) : rankedActivities.map((activity) => (
             <div key={activity.id} className="rounded-lg border border-white/10 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>

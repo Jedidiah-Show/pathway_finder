@@ -164,6 +164,17 @@ programme start, duration and availability are known.
 - Live dependency blocking.
 - Next-recommended-action ranking.
 
+## Evidence-ranked next actions
+
+**Implemented:**
+- Today ranking prioritizes blocked and overdue work.
+- Evidence gaps reduce rank and remain visible as next actions.
+- Today displays monthly, weekly and capstone project counts.
+
+**Not yet verified:**
+- Live evidence-gap ranking.
+- Project-context linkage to individual activities.
+
 ## Activity dependency enforcement
 
 **Implemented:**
