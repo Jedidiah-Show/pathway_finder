@@ -45,6 +45,7 @@ import { PATHWAYS, type PathwayId } from "@/lib/assessment/pathways";
 import { pathwaySelectionSchema } from "@/lib/validation";
 import { dailyExecutionSchema } from "@/lib/validation";
 import { rescheduleSchema } from "@/lib/validation";
+import { reviewSchema } from "@/lib/validation";
 import { projectEvidenceSchema } from "@/lib/validation";
 import { assertOwnedLearner } from "@/lib/authz";
 
@@ -215,28 +216,35 @@ async function submitReview(formData: FormData) {
   if (!user) redirect("/login");
   const learner = await requireLearnerOwner(user.id, user.email ?? null);
   assertOwnedLearner(user.id, null, learner.id);
-  const activityId = (formData.get("activityId") as string) || null;
   const reviewType = (formData.get("reviewType") as string) || "daily_self_review";
-  const periodStart = formData.get("periodStart") as string | null;
-  const periodEnd = formData.get("periodEnd") as string | null;
-  const strengths = formData.get("strengths") as string | null;
-  const weaknesses = formData.get("weaknesses") as string | null;
-  const blockers = formData.get("blockers") as string | null;
-  const actionItems = formData.get("actionItems") as string | null;
-  const overallFeedback = formData.get("overallFeedback") as string | null;
+  const parsedReview = reviewSchema.safeParse({
+    learnerId: learner.id,
+    activityId: ((formData.get("activityId") as string) || "").trim(),
+    reviewType,
+    periodStart: ((formData.get("periodStart") as string) || "").trim(),
+    periodEnd: ((formData.get("periodEnd") as string) || "").trim(),
+    strengths: ((formData.get("strengths") as string) || "").trim(),
+    weaknesses: ((formData.get("weaknesses") as string) || "").trim(),
+    blockers: ((formData.get("blockers") as string) || "").trim(),
+    actionItems: ((formData.get("actionItems") as string) || "").trim(),
+    overallFeedback: ((formData.get("overallFeedback") as string) || "").trim(),
+  });
+  if (!parsedReview.success) {
+    redirect("/learn?error=invalid-review");
+  }
   await createReview({
     authUserId: user.id,
     learnerId: learner.id,
-    activityId,
-    reviewType,
-    periodStart,
-    periodEnd,
+    activityId: parsedReview.data.activityId || null,
+    reviewType: parsedReview.data.reviewType,
+    periodStart: parsedReview.data.periodStart || null,
+    periodEnd: parsedReview.data.periodEnd || null,
     reviewData: {},
-    strengths,
-    weaknesses,
-    blockers,
-    actionItems,
-    overallFeedback,
+    strengths: parsedReview.data.strengths || null,
+    weaknesses: parsedReview.data.weaknesses || null,
+    blockers: parsedReview.data.blockers || null,
+    actionItems: parsedReview.data.actionItems || null,
+    overallFeedback: parsedReview.data.overallFeedback || null,
   });
   redirect("/learn");
 }

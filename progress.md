@@ -1,6 +1,6 @@
 # PROGRESS - Pathfinder 2.1 Phase 0 Reconciliation
 
-Last reconciled against repository source: December 2, 2026.
+Last reconciled against repository source: December 3, 2026.
 
 ## Pathfinder 2.1 objective
 
@@ -72,21 +72,38 @@ activities, projects, evidence, reviews and next actions.
 | `0009_phase1_review_outputs.sql` | review summaries, evidence gaps and recommendations | Present in source | Confirmed applied; live recommendation behavior not verified |
 | `0010_phase3_project_evidence.sql` | project evidence and review records | Present in source | **Confirmed applied by owner; runtime/RLS not independently verified** |
 | `0011_phase3_atomic_project_reviews.sql` | capstone-milestone evidence, acceptance results and atomic mentor review | Present in source | **Confirmed applied by owner; runtime/RLS not independently verified** |
+| `0012_phase3_activity_project_links.sql` | daily activity → weekly project → monthly/capstone links, same-roadmap guards | Present in source | Ordered apply + trigger logic verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live RLS/runtime not independently verified** |
+| `0013_phase4_review_integrity.sql` | unique scheduled review per learner + type + period (partial unique index) | Present in source | Ordered apply + duplicate rejection verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live runtime not independently verified** |
+| `0014_phase5_notifications.sql` | `notifications`, `notification_preferences`, `notification_deliveries` + RLS + idempotency + read-only column grant | Present in source | Ordered apply + idempotency verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live RLS/runtime not independently verified** |
 
 No migration in this reconciliation is destructive. Existing assessment,
 roadmap and execution records are preserved.
 
-## Known Phase 1 blockers
+## Current known gaps
 
-1. `generateCareerRoadmap()` is a two-milestone generic snapshot.
-2. `generateWeeklyObjectives()` is sequential, not a project-aware weekly plan.
-3. `generateDailyActivities()` is not date-aware.
-4. `assignRoadmapTemplate()` does not load actual template milestones/activities
-   into a learner roadmap.
-5. `/admin/roadmaps` currently creates template metadata, not full hierarchical
-   roadmap content.
-6. Notification infrastructure is absent.
-7. The learner workspace is not yet a Today dashboard.
+Phase 1 blockers previously listed here are resolved in code: published template
+hierarchy is loaded, snapshotted and converted into normalized learner
+activities and projects; `/admin/roadmaps` authors full hierarchical content;
+and a Today-first learner workspace exists. `generateCareerRoadmap()`,
+`generateWeeklyObjectives()` and `generateDailyActivities()` remain only as a
+deterministic fallback/draft generator; `assignRoadmapTemplate()` uses them
+solely to populate the legacy JSON `roadmap` field for backward compatibility,
+not as a substitute for template-driven assignment. Remaining gaps, in
+milestone order:
+
+1. Review engine (Milestone 4 / Phase 4): deterministic daily `synthesizeReview()`
+   plus scheduled weekly/monthly `synthesizePeriodReview()` + `createScheduledReview()`
+   with duplicate prevention (app + migration 0013) and recommendation conversion
+   exist; mentor-verified review synthesis, review-period UI completeness and live
+   verification remain incomplete.
+2. Notifications (Milestone 6 / Phase 5): notification core implemented (migration `0014` pending); see Phase 5 section.
+3. AI-assisted daily driver and reviewer (Milestone 5 / Phase 6): provider-
+   independent AI layer with deterministic human-reviewed fallback implemented;
+   no live AI provider configured; see Phase 6 section.
+4. Mentor and peer review improvements (Milestone 7 / Phase 7): partial;
+   project/capstone review exists, mentor queue and peer review need
+   completion and live verification.
+5. Milestone 8 dashboards and reporting are partial and unverified.
 
 ## Phase 1 preparation
 
@@ -215,10 +232,165 @@ programme start, duration and availability are known.
   are checked and a URL-backed or stored evidence record exists.
 - The learner and mentor workspaces show capstone milestones, submitted evidence
   and latest review status/feedback.
+- Migration `0012_phase3_activity_project_links.sql` adds same-roadmap-constrained
+  links from daily activities to weekly projects and from weekly projects to
+  monthly projects and the capstone. Template assignment populates these links,
+  and Today displays the related project context.
 - Team projects remain outside these learner-roadmap evidence/review actions;
   they require a separate membership-aware workflow.
 
 **Not yet verified / remaining risks:**
 - Live evidence/review RLS, mentor/admin authorization and multi-user isolation
   still require verification against the Supabase project.
+- Migration `0012` is confirmed applied; live RLS/runtime not independently
+  verified against the Supabase project.
 - Evidence is link-only until a storage upload flow and storage policies exist.
+
+## Phase 4 review engine slice (Milestone 4)
+
+**Implemented; migration `0013` pending owner application:**
+
+- `src/lib/reviews/period.ts` — deterministic `synthesizePeriodReview()` for
+  scheduled weekly/monthly reviews; explicit ISO-week (Mon–Sun) and calendar
+  month periods; `previousPeriod()`; activity filtered to the explicit period.
+- Review integrity: output separates learner self-reported completion
+  (`selfReportedCount`), evidence submission (`evidenceBackedCount`,
+  `evidenceGaps`) and mentor verification (`mentorVerifiedCount`); nothing is
+  upgraded to verified; `ai_assisted` stays `false`; human/mentor review
+  remains separate; objective achievement derived only from persisted status
+  or completed linked work, never assumed.
+- `createScheduledReview()` — owned server-side creation of scheduled weekly
+  (`weekly_self_review`) / monthly (`monthly_review`) reviews from persisted
+  `learner_activities`, `daily_execution_logs`, `activity_evidence`, weekly
+  and monthly projects; explicit period; persisted `generated_summary`,
+  `evidence_gaps`, `missed_objectives`, `recommended_activities` and
+  `review_recommendations` rows.
+- Duplicate prevention: `findReviewForPeriod()` app check +
+  `0013_phase4_review_integrity.sql` partial unique index
+  `(learner_id, review_type, period_start, period_end)`; null-period reviews
+  unaffected. Verified on local PostgreSQL 17.
+- `/today` adds owned "Scheduled reviews" actions (generate last week's /
+  last month's review); identity re-derived from session.
+- Review recommendation → scheduled activity conversion remains via
+  `updateReviewRecommendation(..., 'converted')`.
+
+**Correctness fixes (review integrity):**
+- `synthesizeReview()` evidence matching: `activity_evidence.activity_id`
+  references `learner_activities.external_activity_id` (text), not
+  `learner_activities.id`; `createReview()` and `createScheduledReview()`
+  normalize external ids to activity ids before computing `evidenceGaps`.
+  Previously evidence-backed completed work was always reported as an
+  evidence gap.
+- Today evidence-gap ranking: `rankNextActivities()` now matches
+  `externalActivityId` as well as `id`; `/today` passes
+  `external_activity_id`. Previously the evidence-gap signal never matched.
+- `submitReview` server action now validates input with `reviewSchema`
+  (auth still enforced; learner identity derived from session).
+
+**Tests added:** `src/lib/reviews/period.test.ts` (period math, integrity
+separation, objective derivation, blockers/recommendations). Full suite:
+12 files, 68 tests passing; typecheck clean; production build succeeds.
+
+**Not yet verified:** live scheduled-review creation against Supabase; RLS on
+`reviews`/`review_recommendations`; mentor-verified review synthesis;
+weekly/monthly reminder scheduling (Milestone 6); AI-assisted review
+(Milestone 5). Migration `0013` is confirmed applied; pre-existing duplicate
+scheduled reviews were not re-verified against the live project.
+
+## Phase 5 notifications and accountability (Milestone 6)
+
+**Implemented; migration `0014` pending owner application:**
+
+- `0014_phase5_notifications.sql` — `notifications`, `notification_preferences`,
+  `notification_deliveries`; RLS (owned reads; users may only flip `read_at`
+  via column grant; deliveries server-managed); unique `idempotency_key`;
+  ordered additive. Verified on local PostgreSQL 17.
+- `src/lib/notifications/` — event types (all Milestone-6 events);
+  `generateReminderCandidates()` pure scheduler producing `daily_plan_reminder`,
+  `end_of_day_review_due`, `weekly_review_due`, `monthly_review_due`,
+  `activity_due_soon`, `activity_overdue`; IANA timezone via `Intl`; quiet
+  hours incl. overnight; per-category + channel preference filtering; stable
+  idempotency keys (no duplicate reminders; overdue not repeatedly resent).
+- Service layer — idempotent `createNotification` (upsert ignore-duplicates),
+  list/unread count, `markNotificationRead`/`markAllNotificationsRead`
+  (ownership enforced), `getNotificationPreferences`/`updateNotificationPreferences`,
+  `notification_deliveries` logging, email `retryFailedEmails` with attempt
+  cap + exponential backoff, `dispatchCandidates` (in-app always persisted;
+  email never blocks in-app).
+- Email — vendor-independent `EmailProvider`; `NoopEmailProvider` default
+  (unconfigured => email skipped, in-app unaffected); `WebhookEmailProvider`
+  (env-configured relay, token from env); email previews never include private
+  evidence/review content; recipient email resolved server-side, never logged.
+- Protected scheduler `/api/cron/notifications` (GET+POST) — server-only
+  `CRON_SECRET` (`Authorization: Bearer` / `x-cron-secret`); per-learner
+  timezone; respects preferences + quiet hours; generates from real
+  `learner_activities`; idempotent; batch-limited; retries failed email;
+  writes `audit_logs` run summary. Unauthorized => 401. Vercel Cron-compatible.
+- In-app notification centre `/notifications` — list, unread badge count,
+  mark read / mark all read, deep links, preferences form; owned server
+  actions; nav link added.
+- Event hooks — `improvement_action_assigned` (on `createImprovementAction`),
+  `evidence_needs_improvement` (on `reviewEvidence` requires_improvement).
+  Notification failure never blocks core workflow.
+  Notifications contain no private evidence/review bodies.
+- `.env.example` documents `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`, `EMAIL_*`.
+
+**Tests added:** `schedule.test.ts` (timezone, quiet hours, category gating,
+daily/weekly/overdue keys, due-soon, completed ignored, filtering). Suite:
+13 files, 79 tests; typecheck + build pass.
+
+**Not yet verified / remaining:** live scheduler run against Supabase; live
+RLS; actual email delivery (no provider configured); event hooks for
+`mentor_feedback_received`, `project_milestone_due`, `project_assignment_received`,
+`project_update_received`, `daily_plan_available` are defined + supported but
+not yet emitted at every source; weekly/monthly review due does not yet check
+whether the review already exists. Migration `0014` is confirmed applied.
+Browser push deferred per plan.
+
+## Phase 6 AI-assisted daily driver and reviewer (Milestone 5)
+
+**Implemented; no live AI provider configured; deterministic fallback default:**
+
+- `src/lib/ai/` provider-independent server-side AI layer.
+- `AiProvider` interface; `NoopAiProvider` (no provider => fallback);
+  `HttpAiProvider` (generic JSON adapter; `AI_PROVIDER=http`, `AI_API_URL`,
+  `AI_API_KEY`, `AI_MODEL` from env; no vendor hardcoded); `createAiProvider`.
+- `runAiTask()` — call provider, **validate output against Zod schema**, on any
+  error/invalid output run deterministic `fallback()`; source =
+  `ai` | `deterministic_fallback`. Structured outputs schema-constrained.
+- `AiAssistant` capabilities (Milestone-5 set): `explainActivity`,
+  `breakDownActivity`, `explainAcceptanceCriteria`, `summarizeExecution`,
+  `identifyRecurringBlockers`, `draftDailyReview`, `draftWeeklyReview`
+  (reuse deterministic `synthesizeReview`/`synthesizePeriodReview`),
+  `suggestCorrectiveActions`, `recommendScheduleAdjustments`.
+- **Grounded:** only minimum authorized context passed; never invents completed
+  work/evidence; never claims to inspect inaccessible external repositories or
+  applications; repository review would require separate authorized repo access.
+- **Honesty + safety:** every output labelled `aiGeneratedAssistance: true`,
+  `formallyVerified: false`, `source`; provider cannot inject `formallyVerified`
+  (schema strips unknown + label applied after); **AI never marks work
+  verified**; **AI never modifies published roadmap** (suggestions only);
+  corrective actions map to `review_recommendations` types; recommendation
+  acceptance remains the existing human `updateReviewRecommendation` flow;
+  mentor/formal evaluation separate. **Deterministic human-reviewed fallback**
+  whenever AI unavailable/invalid.
+- `reviews.ai_assisted` honest flag; `createReview(..., aiAssisted?)`; scheduled
+  deterministic reviews set `false`.
+- `POST /api/ai/explain-activity` — authenticated, Zod-validated, read-only,
+  returns labelled assistance; no side effects. `.env.example` documents `AI_*`.
+- Corrective-action suggestions reuse review recommendations; why-recommendations
+  (rationale) included.
+
+**Tests added:** `service.test.ts` (schema validation, fallback, provider
+throw, noop, labelling, cannot-mark-verified, grounding, no invented work).
+Suite: 15 files, 93 tests; typecheck + build pass.
+
+**Hardened:** `HttpAiProvider` timeout (`AI_TIMEOUT_MS`, default 20s) + one
+retry then deterministic fallback; factual review counts always computed
+deterministically — AI may only add validated `narrativeSummary` /
+`improvementSuggestions`, cannot alter facts or inject `formallyVerified`;
+`draftDailyReview`/`draftWeeklyReview` attempt provider + schema then fallback.
+Tests: `provider.test.ts`, narrative non-injection.
+
+**Not yet verified:** live AI provider end-to-end; no provider credentials;
+AI-assisted review persistence with `ai_assisted=true` not exercised live.

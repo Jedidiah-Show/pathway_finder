@@ -191,6 +191,51 @@ describe("submission validation", () => {
     ).toBe(true);
   });
 
+  it("rejects repeated roadmap hierarchy numbers that make project links ambiguous", () => {
+    const hierarchy = {
+      templateId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+      competencies: [{ name: "Frontend foundations" }],
+      monthlyOutcomes: [
+        { monthNumber: 1, title: "Month one", acceptanceCriteria: ["Outcome"] },
+      ],
+      monthlyProjects: [
+        { monthNumber: 1, title: "Project one", deliverables: ["App"], acceptanceCriteria: ["Works"] },
+      ],
+      weeklyObjectives: [
+        { weekNumber: 1, title: "Week one" },
+      ],
+      weeklyProjects: [
+        { weekNumber: 1, title: "Weekly project", deliverables: ["Page"], acceptanceCriteria: ["Works"] },
+      ],
+      dailyActivities: [
+        { dayNumber: 1, title: "Build page", activityType: "build", estimatedMinutes: 60 },
+      ],
+      capstone: {
+        title: "Capstone project",
+        problemStatement: "Build a portfolio.",
+        deliverables: ["Application"],
+        acceptanceCriteria: ["Deployed"],
+        evidenceRequirements: ["URL"],
+      },
+      capstoneMilestones: [
+        { milestoneNumber: 1, title: "Proposal", dueWeek: 1, deliverables: ["Document"], acceptanceCriteria: ["Scope set"] },
+      ],
+    };
+
+    expect(roadmapHierarchySchema.safeParse({
+      ...hierarchy,
+      dailyActivities: [...hierarchy.dailyActivities, hierarchy.dailyActivities[0]],
+    }).success).toBe(false);
+    expect(roadmapHierarchySchema.safeParse({
+      ...hierarchy,
+      weeklyObjectives: [...hierarchy.weeklyObjectives, { weekNumber: 1, title: "Duplicate week" }],
+    }).success).toBe(false);
+    expect(roadmapHierarchySchema.safeParse({
+      ...hierarchy,
+      dailyActivities: [{ ...hierarchy.dailyActivities[0], dayNumber: 8 }],
+    }).success).toBe(false);
+  });
+
   it("validates daily execution logs", () => {
     expect(
       dailyExecutionSchema.safeParse({

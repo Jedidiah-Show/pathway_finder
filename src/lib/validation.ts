@@ -98,7 +98,10 @@ export const roadmapHierarchySchema = z.object({
     title: z.string().trim().min(3).max(150),
     description: z.string().trim().max(1000).optional(),
     acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
-  })).min(1),
+  })).min(1).refine(
+    (items) => new Set(items.map((item) => item.monthNumber)).size === items.length,
+    "Monthly outcome numbers must be unique.",
+  ),
   monthlyProjects: z.array(z.object({
     monthNumber: z.number().int().min(1).max(12),
     title: z.string().trim().min(3).max(150),
@@ -106,26 +109,38 @@ export const roadmapHierarchySchema = z.object({
     deliverables: z.array(z.string().trim().min(1)).min(1),
     acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
     estimatedHours: z.number().min(0).max(1000).optional(),
-  })).min(1),
+  })).min(1).refine(
+    (items) => new Set(items.map((item) => item.monthNumber)).size === items.length,
+    "Monthly project numbers must be unique.",
+  ),
   weeklyObjectives: z.array(z.object({
     weekNumber: z.number().int().min(1).max(52),
     title: z.string().trim().min(3).max(150),
     description: z.string().trim().max(1000).optional(),
-  })).min(1),
+  })).min(1).refine(
+    (items) => new Set(items.map((item) => item.weekNumber)).size === items.length,
+    "Weekly objective numbers must be unique.",
+  ),
   weeklyProjects: z.array(z.object({
     weekNumber: z.number().int().min(1).max(52),
     title: z.string().trim().min(3).max(150),
     description: z.string().trim().max(1000).optional(),
     deliverables: z.array(z.string().trim().min(1)).min(1),
     acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
-  })).min(1),
+  })).min(1).refine(
+    (items) => new Set(items.map((item) => item.weekNumber)).size === items.length,
+    "Weekly project numbers must be unique.",
+  ),
   dailyActivities: z.array(z.object({
     dayNumber: z.number().int().min(1).max(365),
     title: z.string().trim().min(3).max(150),
     description: z.string().trim().max(1000).optional(),
     activityType: z.enum(["learn","practise","build","demonstrate","review"]),
     estimatedMinutes: z.number().int().min(0).max(1440),
-  })).min(1),
+  })).min(1).refine(
+    (items) => new Set(items.map((item) => item.dayNumber)).size === items.length,
+    "Daily activity day numbers must be unique.",
+  ),
   capstone: z.object({
     title: z.string().trim().min(3).max(150),
     problemStatement: z.string().trim().min(3).max(2000),
@@ -140,7 +155,50 @@ export const roadmapHierarchySchema = z.object({
     dueWeek: z.number().int().min(1).max(52),
     deliverables: z.array(z.string().trim().min(1)).min(1),
     acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
-  })).min(1),
+  })).min(1).refine(
+    (items) => new Set(items.map((item) => item.milestoneNumber)).size === items.length,
+    "Capstone milestone numbers must be unique.",
+  ),
+}).superRefine((hierarchy, context) => {
+  const monthNumbers = new Set(hierarchy.monthlyOutcomes.map((item) => item.monthNumber));
+  const weekNumbers = new Set(hierarchy.weeklyObjectives.map((item) => item.weekNumber));
+  for (const project of hierarchy.monthlyProjects) {
+    if (!monthNumbers.has(project.monthNumber)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["monthlyProjects"],
+        message: `Monthly project ${project.monthNumber} has no matching outcome.`,
+      });
+    }
+  }
+  for (const objective of hierarchy.weeklyObjectives) {
+    if (!monthNumbers.has(Math.ceil(objective.weekNumber / 4))) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["weeklyObjectives"],
+        message: `Weekly objective ${objective.weekNumber} has no matching monthly outcome.`,
+      });
+    }
+  }
+  for (const project of hierarchy.weeklyProjects) {
+    if (!weekNumbers.has(project.weekNumber)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["weeklyProjects"],
+        message: `Weekly project ${project.weekNumber} has no matching objective.`,
+      });
+    }
+  }
+  for (const activity of hierarchy.dailyActivities) {
+    const weekNumber = Math.ceil(activity.dayNumber / 7);
+    if (!weekNumbers.has(weekNumber)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["dailyActivities"],
+        message: `Daily activity day ${activity.dayNumber} has no matching weekly objective.`,
+      });
+    }
+  }
 });
 
 export const dailyExecutionSchema = z.object({

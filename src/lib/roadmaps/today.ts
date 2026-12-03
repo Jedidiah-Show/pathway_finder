@@ -44,6 +44,8 @@ export function rankNextActivities<
     dueDate: string | null;
     status: string;
     blocked: boolean;
+    /** activity_evidence keys on external_activity_id; match either identifier. */
+    externalActivityId?: string | null;
   }
 >(activities: T[], today: string, evidenceGapIds: ReadonlySet<string> = new Set()) {
   return [...activities]
@@ -58,6 +60,7 @@ export function rankNextActivities<
         if (scheduled && scheduled < today) value -= 2;
         if (scheduled === today) value -= 1;
         if (evidenceGapIds.has(activity.id)) value -= 1;
+        if (activity.externalActivityId && evidenceGapIds.has(activity.externalActivityId)) value -= 1;
         return value;
       };
       const result = score(a) - score(b);

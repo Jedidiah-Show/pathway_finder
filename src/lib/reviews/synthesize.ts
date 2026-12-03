@@ -5,6 +5,8 @@ export interface ReviewActivityRecord {
   status: string;
   blocked: boolean;
   blockedReason: string | null;
+  /** Optional link to a project/objective (e.g. learner_weekly_projects.id). */
+  projectId?: string | null;
 }
 
 export interface ReviewEvidenceRecord {

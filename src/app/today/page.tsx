@@ -17,6 +17,8 @@ import {
   setLearnerActivityPriority,
   updateLearnerRoadmapActivityStatus,
   getEvidenceForLearner,
+  createScheduledReview,
+  getReviewsForLearner,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { rescheduleSchema } from "@/lib/validation";
@@ -92,6 +94,23 @@ async function setBlocker(formData: FormData) {
   redirect("/today");
 }
 
+
+async function generateScheduledReview(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const learner = await ensureLearner(user.id, user.email ?? null);
+  if (!learner) throw new Error("Learner profile not found.");
+  const periodType = formData.get("periodType") === "monthly" ? "monthly" : "weekly";
+  await createScheduledReview({
+    authUserId: user.id,
+    learnerId: learner.id,
+    periodType,
+  });
+  redirect("/today");
+}
+
 async function setPriority(formData: FormData) {
   "use server";
   const supabase = await createSupabaseServerClient();
@@ -148,6 +167,7 @@ export default async function TodayPage() {
   const rankedWork = rankNextActivities(
     [...plan.overdue, ...plan.today].map((activity) => ({
       id: activity.id,
+      externalActivityId: activity.external_activity_id,
       priority: activity.priority,
       scheduledDate: activity.scheduled_date,
       dueDate: activity.due_date,
@@ -223,6 +243,17 @@ export default async function TodayPage() {
                 </Badge>
               </div>
               {activity.description ? <p className="mt-2 text-sm text-muted-foreground">{activity.description}</p> : null}
+              {activity.weekly_project ? (
+                <div className="mt-2 text-xs text-muted-foreground">
+                  <p>Advances weekly project: {activity.weekly_project.title}</p>
+                  {activity.weekly_project.monthly_project ? (
+                    <p>Monthly outcome: {activity.weekly_project.monthly_project.title}</p>
+                  ) : null}
+                  {activity.weekly_project.capstone_project ? (
+                    <p>Capstone: {activity.weekly_project.capstone_project.title}</p>
+                  ) : null}
+                </div>
+              ) : null}
               {activity.blocked_reason ? (
                 <p className="mt-2 flex items-center gap-2 text-xs text-amber-300">
                   <AlertCircle className="h-3.5 w-3.5" /> {activity.blocked_reason}
@@ -271,6 +302,25 @@ export default async function TodayPage() {
               </form>
             </div>
           ))}
+        </CardContent>
+      </Card>
+
+      <Card className="border-white/10 bg-card/80">
+        <CardHeader>
+          <CardTitle className="text-lg">Scheduled reviews</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <form action={generateScheduledReview}>
+            <input type="hidden" name="periodType" value="weekly" />
+            <Button type="submit" size="sm" variant="outline">Generate last week&apos;s review</Button>
+          </form>
+          <form action={generateScheduledReview}>
+            <input type="hidden" name="periodType" value="monthly" />
+            <Button type="submit" size="sm" variant="outline">Generate last month&apos;s review</Button>
+          </form>
+          <p className="w-full text-xs text-muted-foreground">
+            Deterministic review from your recorded activities, execution logs and evidence. Not AI-assisted; not mentor verification. Duplicate periods are rejected.
+          </p>
         </CardContent>
       </Card>
     </div>

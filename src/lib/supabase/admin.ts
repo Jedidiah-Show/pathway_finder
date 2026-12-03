@@ -19,9 +19,18 @@ import {
 } from "@/lib/roadmaps/generate";
 import type { DailyActivityStatus } from "@/lib/roadmaps/execution";
 import { missingDependencies } from "@/lib/roadmaps/today";
+import { groupActivityIdsByWeeklyProject } from "@/lib/roadmaps/project-links";
 import { assertMentorOrAdmin, assertProjectReviewAccess } from "@/lib/authz";
 import { synthesizeReview } from "@/lib/reviews/synthesize";
+import {
+  previousPeriod,
+  scheduledReviewType,
+  synthesizePeriodReview,
+  type ReviewPeriod,
+  type ScheduledReviewType,
+} from "@/lib/reviews/period";
 import { canVerifyProject } from "@/lib/projects/review";
+import { createNotification } from "@/lib/notifications/service";
 
 let adminClient: SupabaseClient | undefined;
 
@@ -1402,6 +1411,11 @@ export interface ScheduledLearnerActivity {
   blocked: boolean;
   blocked_reason: string | null;
   dependency_activity_ids: unknown[];
+  weekly_project: {
+    title: string;
+    monthly_project: { title: string } | null;
+    capstone_project: { title: string } | null;
+  } | null;
 }
 
 export async function getLearnerTodayActivities(
@@ -1415,7 +1429,7 @@ export async function getLearnerTodayActivities(
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
     .from("learner_activities")
-    .select("id, roadmap_id, learner_id, external_activity_id, title, description, activity_type, estimated_minutes, due_date, scheduled_date, priority, dependency_activity_ids, status, blocked, blocked_reason")
+    .select("id, roadmap_id, learner_id, external_activity_id, title, description, activity_type, estimated_minutes, due_date, scheduled_date, priority, dependency_activity_ids, status, blocked, blocked_reason, weekly_project:learner_weekly_projects!learner_activities_weekly_project_id_fkey(title, monthly_project:learner_monthly_projects!learner_weekly_projects_monthly_project_id_fkey(title), capstone_project:learner_capstone_projects!learner_weekly_projects_capstone_project_id_fkey(title))")
     .eq("learner_id", learnerId)
     .neq("status", "completed")
     .neq("status", "verified")
@@ -1620,6 +1634,7 @@ export async function createLearnerRoadmap(input: {
     const templateDailyActivities = (hierarchy.dailyActivities ?? []) as Array<{
       id: string;
       day_number: number;
+      objective_id: string;
       title: string;
       description: string | null;
       activity_type: "learn" | "practise" | "build" | "demonstrate" | "review";
@@ -1806,6 +1821,43 @@ export async function createLearnerRoadmap(input: {
             due_date: dueDate ? dueDate.toISOString().slice(0, 10) : null,
           });
         if (milestoneError) throw new Error(`Could not create learner capstone milestone: ${milestoneError.message}`);
+      }
+
+      const { error: capstoneLinkError } = await supabase
+        .from("learner_weekly_projects")
+        .update({ capstone_project_id: learnerCapstone.id, updated_at: new Date().toISOString() })
+        .eq("learner_id", input.learnerId)
+        .eq("roadmap_id", roadmap.id);
+      if (capstoneLinkError) {
+        throw new Error(`Could not link weekly projects to capstone: ${capstoneLinkError.message}`);
+      }
+    }
+
+    if (templateDailyActivities.length > 0) {
+      const groupedActivities = groupActivityIdsByWeeklyProject({
+        templateId: snapshotTemplate.id ?? "unknown",
+        activities: templateDailyActivities,
+        objectives: weeklyObjectives,
+      });
+      const { data: learnerWeeklyProjects, error: learnerWeeklyProjectsError } = await supabase
+        .from("learner_weekly_projects")
+        .select("id, week_number")
+        .eq("learner_id", input.learnerId)
+        .eq("roadmap_id", roadmap.id);
+      if (learnerWeeklyProjectsError) {
+        throw new Error(`Could not load learner weekly projects: ${learnerWeeklyProjectsError.message}`);
+      }
+
+      for (const [weekNumber, activityIds] of groupedActivities) {
+        const project = learnerWeeklyProjects?.find((item) => item.week_number === weekNumber);
+        if (!project) throw new Error(`No learner project was created for week ${weekNumber}.`);
+        const { error: linkError } = await supabase
+          .from("learner_activities")
+          .update({ weekly_project_id: project.id, updated_at: new Date().toISOString() })
+          .eq("learner_id", input.learnerId)
+          .eq("roadmap_id", roadmap.id)
+          .in("external_activity_id", activityIds);
+        if (linkError) throw new Error(`Could not link daily activities to weekly project: ${linkError.message}`);
       }
     }
   } else if (persisted.dailyActivities?.length) {
@@ -2148,6 +2200,15 @@ export async function reviewEvidence(input: {
     entity_id: input.evidenceId,
     metadata: { learner_id: input.learnerId, review_status: input.status },
   });
+  if (input.status === "requires_improvement") {
+    await notifyLearner(input.learnerId, "evidence_needs_improvement", {
+      title: "Evidence needs improvement",
+      body: `Your evidence "${data.title}" requires improvement. Review feedback and resubmit.`,
+      actionUrl: "/learn",
+      metadata: { evidenceId: input.evidenceId, activityId: data.activity_id },
+      idempotencyKey: `evidence_needs_improvement:${input.evidenceId}:${data.reviewed_at ?? ""}`,
+    });
+  }
   return data as unknown as EvidenceRecord;
 }
 
@@ -2268,6 +2329,8 @@ export async function createReview(input: {
   blockers: string | null;
   actionItems: string | null;
   overallFeedback: string | null;
+  /** Mark review content as AI-assisted; never implies mentor verification. */
+  aiAssisted?: boolean;
 }): Promise<ReviewRecord> {
   const supabase = getSupabaseAdmin();
   const owner = await requireLearnerOwner(input.authUserId, null);
@@ -2290,7 +2353,7 @@ export async function createReview(input: {
     const [activities, executions, evidence] = await Promise.all([
       supabase
         .from("learner_activities")
-        .select("id, title, scheduled_date, due_date, status, blocked, blocked_reason")
+        .select("id, external_activity_id, title, scheduled_date, due_date, status, blocked, blocked_reason")
         .eq("learner_id", owner.id),
       supabase
         .from("daily_execution_logs")
@@ -2306,10 +2369,26 @@ export async function createReview(input: {
     if (activities.error || executions.error || evidence.error) {
       throw new Error("Could not synthesize review from persisted records.");
     }
+    const activityRows = (activities.data ?? []) as Array<{
+      id: string;
+      external_activity_id?: string | null;
+      title: string;
+      scheduled_date: string | null;
+      due_date: string | null;
+      status: string;
+      blocked: boolean | null;
+      blocked_reason: string | null;
+    }>;
+    const activityIdByExternalId = new Map(
+      activityRows
+        .filter((activity) => activity.external_activity_id)
+        .map((activity) => [activity.external_activity_id as string, activity.id]),
+    );
+    const knownActivityIds = new Set(activityRows.map((activity) => activity.id));
     synthesized = synthesizeReview({
       periodStart: input.periodStart,
       periodEnd: input.periodEnd,
-      activities: (activities.data ?? []).map((activity) => ({
+      activities: activityRows.map((activity) => ({
         id: activity.id,
         title: activity.title,
         scheduledDate: activity.scheduled_date ?? activity.due_date,
@@ -2317,8 +2396,12 @@ export async function createReview(input: {
         blocked: Boolean(activity.blocked),
         blockedReason: activity.blocked_reason,
       })),
+      // activity_evidence.activity_id references external_activity_id (text);
+      // normalize to learner_activities.id used by review synthesis.
       evidence: (evidence.data ?? []).map((item) => ({
-        activityId: item.activity_id,
+        activityId: knownActivityIds.has(item.activity_id)
+          ? item.activity_id
+          : activityIdByExternalId.get(item.activity_id) ?? item.activity_id,
         status: item.review_status,
       })),
       executions: (executions.data ?? []).map((item) => ({
@@ -2348,7 +2431,7 @@ export async function createReview(input: {
       evidence_gaps: synthesized?.evidenceGaps ?? [],
       missed_objectives: synthesized?.missedObjectives ?? [],
       recommended_activities: synthesized?.recommendations ?? [],
-      ai_assisted: false,
+      ai_assisted: input.aiAssisted ?? false,
     })
     .select(
       "id, learner_id, activity_id, review_type, period_start, period_end, review_data, strengths, weaknesses, blockers, action_items, overall_feedback, status, reviewer_id, generated_summary, evidence_gaps, missed_objectives, recommended_activities, ai_assisted, created_at, updated_at",
@@ -2373,6 +2456,206 @@ export async function createReview(input: {
       throw new Error(`Could not save review recommendations: ${recommendationError.message}`);
     }
   }
+  return data as unknown as ReviewRecord;
+}
+
+export async function findReviewForPeriod(input: {
+  learnerId: string;
+  reviewType: string;
+  periodStart: string;
+  periodEnd: string;
+}): Promise<ReviewRecord | null> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("reviews")
+    .select("id, learner_id, activity_id, review_type, period_start, period_end, review_data, strengths, weaknesses, blockers, action_items, overall_feedback, status, reviewer_id, generated_summary, evidence_gaps, missed_objectives, recommended_activities, ai_assisted, created_at, updated_at")
+    .eq("learner_id", input.learnerId)
+    .eq("review_type", input.reviewType)
+    .eq("period_start", input.periodStart)
+    .eq("period_end", input.periodEnd)
+    .maybeSingle();
+  if (error) throw new Error(`Could not check existing review: ${error.message}`);
+  return (data as unknown as ReviewRecord | null) ?? null;
+}
+
+/**
+ * Create a scheduled (non-AI) weekly or monthly review from persisted records.
+ *
+ * Review integrity: generated summaries are deterministic; nothing is marked
+ * verified; AI is not involved; mentor verification stays separate. Duplicate
+ * scheduled reviews for the same learner, type and period are rejected.
+ */
+export async function createScheduledReview(input: {
+  authUserId: string;
+  learnerId: string;
+  periodType: ScheduledReviewType;
+  /** Anchor date (ISO yyyy-mm-dd); defaults to today (UTC). */
+  anchorDate?: string;
+  /** Explicit period override; otherwise the period before the anchor is reviewed. */
+  period?: ReviewPeriod;
+}): Promise<ReviewRecord> {
+  const supabase = getSupabaseAdmin();
+  const owner = await requireLearnerOwner(input.authUserId, null);
+  if (input.learnerId && input.learnerId !== owner.id) {
+    throw new Error("Learner identity mismatch.");
+  }
+
+  const anchorDate = input.anchorDate ?? new Date().toISOString().slice(0, 10);
+  const period = input.period ?? previousPeriod(input.periodType, anchorDate);
+  const reviewType = scheduledReviewType(input.periodType);
+
+  const existing = await findReviewForPeriod({
+    learnerId: owner.id,
+    reviewType,
+    periodStart: period.start,
+    periodEnd: period.end,
+  });
+  if (existing) {
+    throw new Error(`A ${input.periodType} review for ${period.start}..${period.end} already exists.`);
+  }
+
+  const roadmap = await supabase
+    .from("learner_roadmaps")
+    .select("id")
+    .eq("learner_id", owner.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const [activities, executions, evidence] = await Promise.all([
+    supabase
+      .from("learner_activities")
+      .select("id, external_activity_id, title, scheduled_date, due_date, status, blocked, blocked_reason, weekly_project_id")
+      .eq("learner_id", owner.id),
+    supabase
+      .from("daily_execution_logs")
+      .select("activity_id, work_summary, blockers, time_spent_minutes")
+      .eq("learner_id", owner.id)
+      .gte("execution_date", period.start)
+      .lte("execution_date", period.end),
+    supabase
+      .from("activity_evidence")
+      .select("activity_id, review_status")
+      .eq("learner_id", owner.id),
+  ]);
+  if (activities.error || executions.error || evidence.error) {
+    throw new Error("Could not synthesize review from persisted records.");
+  }
+
+  // activity_evidence.activity_id references learner_activities.external_activity_id
+  // (text); normalize to the learner_activities.id used by review synthesis.
+  const activityRows = (activities.data ?? []) as Array<{
+    id: string;
+    external_activity_id?: string | null;
+    title: string;
+    scheduled_date: string | null;
+    due_date: string | null;
+    status: string;
+    blocked: boolean | null;
+    blocked_reason: string | null;
+    weekly_project_id?: string | null;
+  }>;
+  const activityIdByExternalId = new Map(
+    activityRows
+      .filter((activity) => activity.external_activity_id)
+      .map((activity) => [activity.external_activity_id as string, activity.id]),
+  );
+  const knownActivityIds = new Set(activityRows.map((activity) => activity.id));
+
+  let objectives: Array<{ id: string; title: string; status?: string | null }> = [];
+  if (roadmap.data?.id) {
+    const table = input.periodType === "weekly" ? "learner_weekly_projects" : "learner_monthly_projects";
+    const { data: objectiveRows, error: objectivesError } = await supabase
+      .from(table)
+      .select("id, title, status, start_date, due_date")
+      .eq("learner_id", owner.id)
+      .eq("roadmap_id", roadmap.data.id);
+    if (objectivesError) throw new Error(`Could not load review objectives: ${objectivesError.message}`);
+    // Keep objectives that overlap the explicit review period; null dates are inclusive.
+    objectives = ((objectiveRows ?? []) as Array<{
+      id: string;
+      title: string;
+      status?: string | null;
+      start_date?: string | null;
+      due_date?: string | null;
+    }>)
+      .filter((item) =>
+        (!item.start_date || item.start_date <= period.end) &&
+        (!item.due_date || item.due_date >= period.start))
+      .map((item) => ({ id: item.id, title: item.title, status: item.status ?? null }));
+  }
+
+  const synthesized = synthesizePeriodReview({
+    periodType: input.periodType,
+    periodStart: period.start,
+    periodEnd: period.end,
+    activities: activityRows.map((activity) => ({
+      id: activity.id,
+      title: activity.title,
+      scheduledDate: activity.scheduled_date ?? activity.due_date,
+      status: activity.status,
+      blocked: Boolean(activity.blocked),
+      blockedReason: activity.blocked_reason,
+      projectId: activity.weekly_project_id ?? null,
+    })),
+    evidence: ((evidence.data ?? []) as Array<{ activity_id: string; review_status: string }>)
+      .map((item) => ({
+        activityId: knownActivityIds.has(item.activity_id)
+          ? item.activity_id
+          : activityIdByExternalId.get(item.activity_id) ?? item.activity_id,
+        status: item.review_status,
+      })),
+    executions: ((executions.data ?? []) as Array<{ activity_id: string | null; work_summary: string | null; blockers: string | null; time_spent_minutes: number }>).map((item) => ({
+      activityId: item.activity_id,
+      workSummary: item.work_summary,
+      blockers: item.blockers,
+      timeSpentMinutes: item.time_spent_minutes,
+    })),
+    objectives,
+  });
+
+  const { data, error } = await supabase
+    .from("reviews")
+    .insert({
+      learner_id: owner.id,
+      activity_id: null,
+      review_type: reviewType,
+      period_start: period.start,
+      period_end: period.end,
+      review_data: {
+        objectivesAchieved: synthesized.objectivesAchieved,
+        objectivesMissed: synthesized.objectivesMissed,
+        blocked: synthesized.blocked,
+      },
+      strengths: null,
+      weaknesses: null,
+      blockers: null,
+      action_items: null,
+      overall_feedback: null,
+      status: "submitted",
+      generated_summary: synthesized.generatedSummary,
+      evidence_gaps: synthesized.evidenceGaps,
+      missed_objectives: synthesized.missedObjectives,
+      recommended_activities: synthesized.recommendations,
+      ai_assisted: false,
+    })
+    .select("id, learner_id, activity_id, review_type, period_start, period_end, review_data, strengths, weaknesses, blockers, action_items, overall_feedback, status, reviewer_id, generated_summary, evidence_gaps, missed_objectives, recommended_activities, ai_assisted, created_at, updated_at")
+    .single();
+  if (error || !data) throw new Error(`Could not save scheduled review: ${error?.message ?? "unknown error"}`);
+
+  if (synthesized.recommendations.length) {
+    const { error: recommendationError } = await supabase
+      .from("review_recommendations")
+      .insert(synthesized.recommendations.map((recommendation) => ({
+        review_id: data.id,
+        learner_id: owner.id,
+        recommendation_type: recommendation.type,
+        title: recommendation.title,
+        description: recommendation.description,
+      })));
+    if (recommendationError) throw new Error(`Could not save review recommendations: ${recommendationError.message}`);
+  }
+
   return data as unknown as ReviewRecord;
 }
 
@@ -2496,6 +2779,37 @@ export interface ImprovementActionRecord {
   updated_at: string;
 }
 
+
+/** Best-effort in-app notification for a learner; never blocks core work. */
+async function notifyLearner(
+  learnerId: string,
+  notificationType: Parameters<typeof createNotification>[0]["notificationType"],
+  input: { title: string; body?: string | null; actionUrl?: string | null; metadata?: Record<string, unknown>; idempotencyKey: string },
+): Promise<void> {
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: learner } = await supabase
+      .from("learners")
+      .select("auth_user_id")
+      .eq("id", learnerId)
+      .maybeSingle();
+    const userId = learner?.auth_user_id;
+    if (!userId) return;
+    await createNotification({
+      userId,
+      learnerId,
+      notificationType,
+      title: input.title,
+      body: input.body ?? null,
+      actionUrl: input.actionUrl ?? null,
+      metadata: input.metadata ?? {},
+      idempotencyKey: input.idempotencyKey,
+    });
+  } catch {
+    // Notification failure must not break the underlying workflow.
+  }
+}
+
 export async function createImprovementAction(input: {
   learnerId: string;
   reviewId: string | null;
@@ -2540,6 +2854,13 @@ export async function createImprovementAction(input: {
     .select("id, learner_id, review_id, assigned_by, title, description, due_date, status, completed_at, created_at, updated_at")
     .single();
   if (error || !data) throw new Error(`Could not save improvement action: ${error?.message ?? "unknown error"}`);
+  await notifyLearner(input.learnerId, "improvement_action_assigned", {
+    title: `Improvement action assigned: ${input.title}`,
+    body: input.description || null,
+    actionUrl: "/learn",
+    metadata: { improvementActionId: data.id, reviewId: input.reviewId },
+    idempotencyKey: `improvement_action_assigned:${data.id}`,
+  });
   return data as unknown as ImprovementActionRecord;
 }
 
