@@ -1,21 +1,47 @@
 # implementation_plan.md
 
-# PATHFINDER 2.0
-## Career Roadmapping & Execution
+# PATHFINDER 2.1
+## Daily Driver & Review Engine
 
 ## 1. Engineering Objective
 
-Extend the existing Pathfinder application into a career discovery, personalized roadmapping, execution tracking and accountability platform.
+Transform the current Pathfinder implementation into an integrated career execution system.
 
-This is not an LMS implementation.
+The platform must connect:
 
-Pathfinder manages the career development journey and coordinates the activities required to achieve career objectives.
+```text
+Career Assessment
+       |
+Confirmed Career Pathway
+       |
+Career Competencies
+       |
+Personalized Roadmap
+       |
+Monthly Outcomes and Projects
+       |
+Weekly Objectives and Deliverables
+       |
+Dated Daily Activities
+       |
+Execution and Evidence
+       |
+Daily / Weekly / Monthly Reviews
+       |
+Recommendations and Adjustments
+       |
+Notifications and Accountability
+       |
+Demonstrated Competence and Capstone
+```
 
-Ruach LMS remains responsible for structured learning delivery, AI tutoring, practice environments and learning content.
+Pathfinder is responsible for guiding, tracking and reviewing this journey.
 
-### Existing Technology Stack
+It is not responsible for hosting courses or replacing Ruach LMS.
 
-Retain the existing:
+## 2. Existing Stack and Architecture
+
+Retain:
 
 - Next.js 15 App Router.
 - React 19.
@@ -27,956 +53,864 @@ Retain the existing:
 - shadcn/ui.
 - Zod.
 - Vitest.
+- Vercel deployment.
 
-Do not introduce a separate backend or microservices.
+Keep the existing modular monolith.
 
-## 2. Critical Engineering Rules
+Do not introduce microservices, a separate backend, unnecessary queues or additional infrastructure without a demonstrated need.
 
-1. Inspect the actual repository before implementation.
-2. Preserve existing assessment functionality.
-3. Protect historical assessment results.
-4. Do not rebuild the application.
-5. Do not introduce destructive database migrations.
-6. Use ordered database migrations.
-7. Enforce authorization at the server and database levels.
-8. Keep service-role credentials server-side.
-9. Validate all inputs with appropriate server-side schemas.
-10. Add tests alongside implementation.
-11. Use reusable pathway templates and individualized roadmaps.
-12. Preserve historical execution and review records.
-13. Avoid unnecessary infrastructure and paid services.
-14. Do not implement LMS functionality.
-15. Do not claim successful verification without executing the relevant checks.
+## 3. Mandatory Repository Reconciliation
 
-## 3. Proposed Application Architecture
+Before implementing new features, inspect:
 
-Retain the existing modular monolith.
+- `src/lib/roadmaps/generate.ts`
+- `src/lib/roadmaps/schedule.ts`
+- `src/lib/roadmaps/execution.ts`
+- `src/lib/progress/calculate.ts`
+- `src/lib/supabase/admin.ts`
+- `src/app/learn/page.tsx`
+- `src/app/mentor/dashboard/page.tsx`
+- `src/app/admin/(protected)/roadmaps/page.tsx`
+- `src/app/collaboration/page.tsx`
+- `supabase/schema.sql`
+- `supabase/migrations/0001` through `0005`
+- `progress.md`
 
-Suggested organization, adapted to the actual repository:
+### Specific existing implementation defects to address
 
-```text
-src/
-  app/
-    assessment/
-    results/
-    auth/
+1. `generateCareerRoadmap()` currently creates a knowledge foundation and a capstone. It does not create the required full daily, weekly and monthly roadmap.
+2. `generateWeeklyObjectives()` currently maps individual activities into sequential weeks. This is not a meaningful weekly planning algorithm.
+3. `generateDailyActivities()` currently maps each weekly objective into one daily activity. This is not real date-based daily scheduling.
+4. `assignRoadmapTemplate()` currently loads template metadata but calls the generic pathway generator. It does not construct the learner's roadmap from the actual saved template milestones and activities.
+5. The current template administration interface creates template metadata but does not provide a complete milestone, activity and project authoring experience.
+6. The current learner dashboard is still presented as a learning workspace rather than a daily execution dashboard.
+7. Notification functionality is not present in the inspected source.
+8. Daily and weekly reviews are currently record-submission workflows rather than a complete planned-versus-actual review engine.
+9. Some learner server actions pass form-supplied learner identifiers to server-side administrative database functions without independently resolving ownership from the authenticated session.
 
-    dashboard/
-      page.tsx
+Do not work around these problems by creating duplicate roadmap or execution systems.
 
-    roadmap/
-      page.tsx
-      [roadmapId]/
+## 4. Security Remediation
 
-    execution/
-      daily/
-      weekly/
-      monthly/
+This is a release blocker.
 
-    reviews/
-      daily/
-      weekly/
-      monthly/
+### 4.1 Authentication
 
-    projects/
-    collaboration/
-    mentorship/
-    portfolio/
+Every learner-facing server action must:
 
-    mentor/
-      dashboard/
-      learners/
-      reviews/
+1. Retrieve the current authenticated user.
+2. Reject unauthenticated requests.
+3. Resolve the learner record using the authenticated user's ID.
+4. Ignore or independently validate learner identifiers supplied by forms.
+5. Verify that the requested roadmap, activity, journal entry, evidence or review belongs to that learner.
 
-    admin/
-      cohorts/
-      learners/
-      pathways/
-      roadmaps/
-      reviews/
-      reports/
+### 4.2 Mentor Authorization
 
-    api/
+Before allowing a mentor to:
 
-  components/
-    assessment/
-    dashboard/
-    roadmap/
-    execution/
-    reviews/
-    mentorship/
-    collaboration/
-    projects/
-    portfolio/
-    admin/
-    shared/
+- Review evidence.
+- Review a project.
+- Create improvement actions.
+- View learner progress.
+- Submit feedback.
 
-  lib/
-    assessment/
-    auth/
-    pathways/
-    roadmaps/
-    execution/
-    progress/
-    reviews/
-    mentorship/
-    collaboration/
-    projects/
-    portfolio/
-    supabase/
-    validation/
+Verify an active mentor assignment or administrator authorization.
 
-supabase/
-  migrations/
-```
+### 4.3 Administrative Operations
 
-Do not reorganize existing working files solely to match this proposed structure.
+Administrative operations must verify the administrator's identity and allowlist status server-side.
 
-## 4. Proposed Database Design
+### 4.4 Service-Role Usage
 
-Inspect existing tables and reuse appropriate structures where possible.
+The Supabase service-role client must never be treated as an authorization mechanism.
 
-Avoid duplicate entities.
+Every operation using it must perform explicit authorization checks before reading or writing sensitive records.
 
-### 4.1 User Profiles
+### 4.5 Required Tests
 
-`profiles`
+- Unauthenticated users cannot invoke learner mutations.
+- Learner A cannot modify Learner B's activities.
+- Learner A cannot submit evidence for Learner B.
+- Learner A cannot create reviews for Learner B.
+- Mentors cannot access unassigned learners.
+- Learners cannot grant themselves mentor or administrator permissions.
 
-Suggested fields:
+## 5. Roadmap Engine Redesign
 
-- id — references Supabase Auth user.
-- display_name.
-- avatar_url.
-- bio.
-- created_at.
-- updated_at.
+### 5.1 Roadmap Hierarchy
 
-### 4.2 Cohorts
-
-`cohorts`
-
-Suggested fields:
-
-- id.
-- name.
-- description.
-- start_date.
-- end_date.
-- status.
-- created_by.
-- created_at.
-- updated_at.
-
-Cohorts should support different programme durations in the future.
-
-### 4.3 Memberships
-
-`cohort_memberships`
-
-Suggested fields:
-
-- id.
-- cohort_id.
-- user_id.
-- role.
-- status.
-- joined_at.
-
-Roles:
-
-- learner.
-- mentor.
-- administrator.
-
-Use a secure administrator authorization mechanism. Do not allow users to grant themselves privileged roles.
-
-### 4.4 Mentor Assignments
-
-`mentor_assignments`
-
-Suggested fields:
-
-- id.
-- cohort_id.
-- mentor_id.
-- learner_id.
-- status.
-- assigned_at.
-- assigned_by.
-
-Support reassignment while preserving assignment history.
-
-### 4.5 Pathway Definitions
-
-`pathways`
-
-Reuse the existing pathway definitions where possible.
-
-Do not create a duplicate pathway catalogue.
-
-Preserve the existing 13 pathways and their identifiers unless a migration is explicitly justified.
-
-### 4.6 Learner Pathway Selection
-
-`learner_pathways`
-
-Suggested fields:
-
-- id.
-- learner_id.
-- cohort_id.
-- pathway_id.
-- selection_source.
-- selection_reason.
-- status.
-- assigned_by.
-- selected_at.
-- updated_at.
-
-Selection sources:
-
-- assessment_recommendation.
-- learner_selection.
-- administrator_assignment.
-
-Preserve the original assessment recommendation separately from the learner's confirmed pathway.
-
-### 4.7 Roadmap Templates
-
-`roadmap_templates`
-
-Suggested fields:
-
-- id.
-- pathway_id.
-- title.
-- description.
-- target_experience_level.
-- target_duration_weeks.
-- version.
-- status.
-- created_by.
-- created_at.
-- updated_at.
-
-Templates must be versioned.
-
-### 4.8 Roadmap Template Milestones
-
-`roadmap_template_milestones`
-
-Suggested fields:
-
-- id.
-- template_id.
-- title.
-- description.
-- period_type.
-- period_number.
-- objectives.
-- expected_outcomes.
-- completion_criteria.
-- estimated_hours.
-- sort_order.
-
-Support daily, weekly, monthly and programme-level milestone definitions where appropriate.
-
-### 4.9 Roadmap Template Activities
-
-`roadmap_template_activities`
-
-Suggested fields:
-
-- id.
-- milestone_id.
-- title.
-- description.
-- activity_type.
-- resource_url.
-- estimated_minutes.
-- required.
-- completion_criteria.
-- sort_order.
-
-Activity types:
-
-- learn.
-- practise.
-- build.
-- demonstrate.
-- review.
-
-A resource URL may point to external documentation, courses, tutorials or Ruach LMS. Pathfinder should not host a duplicate course-management system.
-
-### 4.10 Individual Roadmaps
-
-`learner_roadmaps`
-
-Suggested fields:
-
-- id.
-- learner_id.
-- cohort_id.
-- pathway_id.
-- template_id.
-- template_version.
-- title.
-- career_objective.
-- start_date.
-- target_end_date.
-- status.
-- assigned_by.
-- created_at.
-- updated_at.
-
-An assigned roadmap must preserve its original template version or snapshot so later template changes do not silently alter an active learner's plan.
-
-### 4.11 Individual Milestones
-
-`learner_milestones`
-
-Suggested fields:
-
-- id.
-- roadmap_id.
-- title.
-- description.
-- period_type.
-- period_number.
-- start_date.
-- due_date.
-- objectives.
-- expected_outcomes.
-- completion_criteria.
-- status.
-- created_at.
-- updated_at.
-
-### 4.12 Execution Activities
-
-`learner_activities`
-
-Suggested fields:
-
-- id.
-- roadmap_id.
-- milestone_id.
-- title.
-- description.
-- activity_type.
-- resource_url.
-- estimated_minutes.
-- due_date.
-- completion_criteria.
-- status.
-- completed_at.
-- created_at.
-- updated_at.
-
-Statuses:
-
-- not_started.
-- in_progress.
-- submitted.
-- completed.
-- verified.
-- needs_revision.
-- rescheduled.
-
-Preserve status history through an activity-history table or an equivalent auditable mechanism.
-
-### 4.13 Daily Execution Records
-
-`daily_execution_logs`
-
-Suggested fields:
-
-- id.
-- learner_id.
-- activity_id.
-- execution_date.
-- time_spent_minutes.
-- work_summary.
-- blockers.
-- evidence_reference.
-- created_at.
-- updated_at.
-
-Allow multiple execution records where appropriate without double-counting progress.
-
-### 4.14 Learning and Work Journal
-
-`journal_entries`
-
-Suggested fields:
-
-- id.
-- learner_id.
-- cohort_id.
-- entry_date.
-- what_i_learned.
-- what_i_practised.
-- what_i_built.
-- challenges.
-- resolution.
-- next_steps.
-- visibility.
-- created_at.
-- updated_at.
-
-Private should be the default visibility.
-
-Allow explicit sharing with mentors where appropriate.
-
-### 4.15 Evidence Records
-
-`activity_evidence`
-
-Suggested fields:
-
-- id.
-- activity_id.
-- learner_id.
-- evidence_type.
-- title.
-- description.
-- external_url.
-- storage_path.
-- submitted_at.
-- reviewed_at.
-- reviewed_by.
-- review_status.
-
-Support:
-
-- GitHub repositories.
-- Deployed applications.
-- Documents.
-- Screenshots.
-- Other approved project evidence.
-
-Use private storage buckets and appropriate storage policies when uploads are supported.
-
-### 4.16 Reviews
-
-`reviews`
-
-Suggested fields:
-
-- id.
-- learner_id.
-- cohort_id.
-- reviewer_id.
-- review_type.
-- period_start.
-- period_end.
-- completion_data.
-- competency_feedback.
-- strengths.
-- weaknesses.
-- blockers.
-- action_items.
-- overall_feedback.
-- status.
-- created_at.
-- updated_at.
-
-Review types:
-
-- daily_self_review.
-- weekly_self_review.
-- weekly_mentor_review.
-- monthly_review.
-- midpoint_review.
-- final_review.
-- peer_review.
-
-Use structured competency criteria and qualitative feedback rather than relying on a single arbitrary performance score.
-
-### 4.17 Improvement Actions
-
-`improvement_actions`
-
-Suggested fields:
-
-- id.
-- learner_id.
-- review_id.
-- assigned_by.
-- title.
-- description.
-- due_date.
-- status.
-- completed_at.
-- created_at.
-- updated_at.
-
-These actions should connect review findings to future execution activities.
-
-### 4.18 Peer Collaboration
-
-`discussions`
-
-Suggested fields:
-
-- id.
-- cohort_id.
-- pathway_id.
-- author_id.
-- title.
-- body.
-- visibility.
-- created_at.
-- updated_at.
-
-`discussion_comments`
-
-Suggested fields:
-
-- id.
-- discussion_id.
-- author_id.
-- body.
-- parent_comment_id.
-- created_at.
-- updated_at.
-
-### 4.19 Team Projects
-
-`team_projects`
-
-Suggested fields:
-
-- id.
-- cohort_id.
-- title.
-- description.
-- objectives.
-- status.
-- created_by.
-- created_at.
-- updated_at.
-
-`team_project_members`
-
-Suggested fields:
-
-- id.
-- project_id.
-- user_id.
-- responsibility.
-- joined_at.
-
-`team_project_milestones`
-
-Suggested fields:
-
-- id.
-- project_id.
-- title.
-- description.
-- due_date.
-- status.
-- created_at.
-- updated_at.
-
-### 4.20 Competency Records
-
-`competency_records`
-
-Suggested fields:
-
-- id.
-- learner_id.
-- pathway_id.
-- competency_name.
-- description.
-- evidence_id.
-- review_id.
-- assessment_status.
-- verified_by.
-- verified_at.
-- created_at.
-
-Distinguish self-reported competencies from verified competencies.
-
-### 4.21 Audit History
-
-`audit_logs`
-
-Suggested fields:
-
-- id.
-- actor_id.
-- action.
-- entity_type.
-- entity_id.
-- metadata.
-- created_at.
-
-Log important changes to roles, membership, pathways, roadmaps, reviews and administrative assignments.
-
-## 5. Roadmap Engine
-
-### 5.1 Template Structure
-
-Create reusable roadmap templates for each pathway.
-
-Each template should define:
-
-- Target experience level.
-- Career objective.
-- Required competencies.
-- Technical topics.
-- Tools and technologies.
-- Daily and weekly activities.
-- Monthly or programme milestones.
-- Expected projects.
-- Evidence requirements.
-- Completion criteria.
-
-### 5.2 Personalization
-
-Use the following information:
-
-- Selected pathway.
-- Assessment recommendations.
-- Existing knowledge.
-- Experience level.
-- Available hours.
-- Career objective.
-- Programme duration.
-- Identified skill gaps.
-
-Personalization must adjust the workload and progression without compromising essential competency outcomes.
-
-### 5.3 Roadmap Assignment
-
-When assigning a roadmap:
-
-1. Select the learner.
-2. Confirm the learner's pathway.
-3. Review their baseline experience.
-4. Select an appropriate template.
-5. Set the programme duration.
-6. Generate the individual roadmap from a versioned template.
-7. Adjust the roadmap to the learner's circumstances.
-8. Publish it to the learner workspace.
-
-The roadmap should be independently editable without changing the original template.
-
-### 5.4 AI-Assisted Roadmap Generation
-
-AI-assisted generation may be introduced later.
-
-If introduced:
-
-- Use approved pathway competency definitions.
-- Generate draft activities rather than unrestricted curricula.
-- Validate generated structures against defined schemas.
-- Require administrative or mentor approval before publishing.
-- Preserve the published roadmap version.
-- Never make paid AI services a requirement for core platform operation.
-
-## 6. Execution Planner
-
-The planner must connect daily work to larger objectives.
-
-Example:
+Introduce a structured roadmap hierarchy:
 
 ```text
 Career Objective
     |
-    +-- Monthly Milestone
+    +-- Selected Pathway
           |
-          +-- Weekly Objective
+          +-- Required Competencies
                 |
-                +-- Daily Activity
+                +-- Monthly Outcomes
+                |     |
+                |     +-- Monthly Project
+                |           |
+                |           +-- Weekly Objectives
+                |                 |
+                |                 +-- Weekly Project / Deliverable
+                |                       |
+                |                       +-- Daily Activities
+                |                             |
+                |                             +-- Evidence
+                |                             +-- Review
+                |
+                +-- Capstone Project
                       |
-                      +-- Evidence
-                      |
-                      +-- Review
+                      +-- Capstone Milestones
+                            |
+                            +-- Weekly Contributions
 ```
 
-Each activity should have:
+The actual relationship should allow weekly projects to exist independently where appropriate, but they should be linked to monthly outcomes and the capstone when relevant.
 
-- A clear objective.
-- A defined activity category.
-- An expected outcome.
-- Estimated effort.
-- Completion criteria.
-- Relevant resources.
-- Evidence requirements where applicable.
+### 5.2 Roadmap Template Contents
 
-### 6.1 Schedule Adaptation
+A published template must contain actual roadmap content.
 
-Support:
+A template should include:
 
-- Rescheduling incomplete activities.
-- Adjusting workload.
-- Reprioritizing objectives.
-- Adding corrective activities after reviews.
-- Accelerating progression when appropriate.
-
-Never delete historical execution records when a roadmap is adjusted.
-
-## 7. Progress and Evidence Engine
-
-Progress must be derived from persisted records.
-
-Track separately:
-
-1. Activity execution.
-2. Deliverables submitted.
-3. Deliverables reviewed.
-4. Competencies demonstrated.
-5. Milestones achieved.
-
-Do not present a 100% task completion figure as proof of career readiness.
-
-The dashboard should show both execution progress and demonstrated competency.
-
-## 8. Review Engine
-
-### 8.1 Daily Review
-
-Capture:
-
-- Planned work.
-- Completed work.
-- Learning and practical achievements.
-- Evidence.
-- Challenges.
-- Lessons learned.
-- Next actions.
-
-### 8.2 Weekly Review
-
-Evaluate:
-
-- Weekly objectives.
-- Activity completion.
-- Work quality.
-- Project progress.
-- Time management.
-- Knowledge gaps.
-- Outstanding blockers.
-
-Generate suggested adjustments for the next week.
-
-### 8.3 Monthly Review
-
-Evaluate:
-
-- Progress against career objectives.
-- Competency development.
-- Practical project achievements.
-- Strengths and development areas.
-- Consistency.
-- Mentor feedback.
-- Roadmap adjustments.
-
-### 8.4 Review Integrity
-
-A review must retain:
-
-- Reviewer identity.
-- Review period.
-- Supporting evidence.
-- Feedback.
-- Improvement actions.
-- Timestamp.
-
-Historical reviews must not be overwritten by subsequent evaluations.
-
-## 9. Mentorship and Collaboration
-
-### Mentorship
-
-Implement:
-
-- Mentor assignment.
-- Assigned learner dashboard.
-- Progress visibility.
-- Evidence review.
-- Feedback.
-- Improvement actions.
-- Review history.
-
-### Collaboration
-
-Prioritize asynchronous collaboration:
-
-- Discussions.
-- Comments.
-- Resource sharing.
-- Peer feedback.
-- Accountability partnerships.
-- Team projects.
-- Responsibilities.
-- Shared milestones.
-
-Avoid implementing real-time messaging, voice or video conferencing in the initial release.
-
-Cross-pathway team projects should be supported.
-
-## 10. Dashboard Design
-
-### Learner Dashboard
-
-Show:
-
-- Selected pathway.
+- Pathway.
+- Target experience level.
+- Programme duration.
 - Career objective.
-- Overall roadmap.
-- Current month and week.
-- Today's activities.
-- Upcoming deadlines.
-- Weekly progress.
-- Recent achievements.
-- Pending reviews.
-- Mentor feedback.
-- Current projects.
+- Competency definitions.
+- Monthly milestones.
+- Weekly objectives.
+- Daily activity definitions.
+- Weekly project definitions.
+- Monthly project definitions.
+- Capstone definition.
+- Expected deliverables.
+- Completion criteria.
+- Estimated time.
+- Resource references.
+- Dependencies.
+
+A template with only a title, pathway and duration is not a usable roadmap template.
+
+### 5.3 Template Authoring Interface
+
+Extend `/admin/roadmaps`.
+
+Administrators should be able to:
+
+1. Create a draft template.
+2. Define its career objective.
+3. Add required competencies.
+4. Add monthly outcomes.
+5. Add weekly objectives.
+6. Add daily activities under weekly objectives.
+7. Define weekly projects.
+8. Define monthly projects.
+9. Define the capstone.
+10. Add project milestones and deliverables.
+11. Add acceptance criteria.
+12. Publish a version.
+
+Support editing and previewing before publication.
+
+Do not allow edits to a published version to silently change assigned roadmaps. Require a new version.
+
+### 5.4 Suggested Data Model
+
+Reuse existing tables and introduce only missing structures.
+
+Existing structures to retain:
+
+- `roadmap_templates`
+- `roadmap_template_milestones`
+- `roadmap_template_activities`
+- `learner_roadmaps`
+- `learner_activities`
+- `learner_activity_history`
+- `daily_execution_logs`
+- `activity_evidence`
+- `team_projects`
+- `team_project_members`
+- `team_project_milestones`
+
+Potential additions:
+
+#### `roadmap_template_projects`
+
+Suggested fields:
+
+- id
+- template_id
+- milestone_id
+- project_type (`weekly`, `monthly`, `capstone`)
+- title
+- problem_statement
+- description
+- objectives
+- expected_deliverables
+- required_competencies
+- acceptance_criteria
+- estimated_hours
+- sort_order
+- created_at
+- updated_at
+
+#### `learner_milestones`
+
+Suggested fields:
+
+- id
+- roadmap_id
+- template_milestone_id
+- title
+- description
+- period_type (`monthly`, `weekly`)
+- period_number
+- start_date
+- due_date
+- objectives
+- expected_outcomes
+- completion_criteria
+- status
+- created_at
+- updated_at
+
+#### `learner_projects`
+
+Suggested fields:
+
+- id
+- roadmap_id
+- learner_id
+- template_project_id
+- project_type (`weekly`, `monthly`, `capstone`)
+- title
+- problem_statement
+- description
+- objectives
+- deliverables
+- acceptance_criteria
+- status
+- start_date
+- due_date
+- completed_at
+- created_at
+- updated_at
+
+#### `learner_project_milestones`
+
+Suggested fields:
+
+- id
+- project_id
+- title
+- description
+- due_date
+- acceptance_criteria
+- status
+- created_at
+- updated_at
+
+Add an optional relationship from `team_projects` to `learner_projects` where collaborative work contributes to a learner's roadmap.
+
+### 5.5 Individual Roadmap Snapshot
+
+When a template is assigned:
+
+1. Load the published template.
+2. Load its actual milestones.
+3. Load its actual activities.
+4. Load its project definitions.
+5. Load project milestones and deliverables.
+6. Create an immutable snapshot for the learner.
+7. Generate individual roadmap records.
+8. Generate dated execution activities.
+9. Link projects and activities to their parent milestones.
+10. Record the template version.
+
+Do not call the generic `generateCareerRoadmap()` as a substitute for reading the assigned template.
+
+Keep the generic generator only for explicitly supported fallback or draft-generation scenarios.
+
+## 6. Real Daily Scheduling Engine
+
+### 6.1 Scheduling Inputs
+
+Use:
+
+- Programme start date.
+- Programme end date.
+- Learner timezone.
+- Available hours per day.
+- Available days per week.
+- Preferred working hours.
+- Activity duration.
+- Activity priority.
+- Activity dependencies.
+- Weekly objectives.
+- Monthly milestones.
+- Project deadlines.
+
+Add a learner scheduling preference record.
+
+Suggested table: `learner_preferences`
+
+Fields:
+
+- learner_id
+- timezone
+- available_minutes_per_day
+- available_days
+- preferred_start_time
+- preferred_end_time
+- daily_reminder_time
+- end_of_day_reminder_time
+- weekly_review_day
+- weekly_review_time
+- monthly_review_day
+- monthly_review_time
+- quiet_hours_start
+- quiet_hours_end
+- created_at
+- updated_at
+
+### 6.2 Activity Scheduling
+
+Extend `learner_activities` with:
+
+- scheduled_date
+- priority
+- learner_milestone_id
+- project_id
+- dependency metadata where appropriate
+
+Keep the existing `due_date` for deadlines.
+
+A scheduled activity is the work intended for a particular day. A due date represents its deadline. Do not confuse the two.
+
+### 6.3 Scheduling Rules
+
+- Respect declared daily availability.
+- Respect programme duration.
+- Respect task dependencies.
+- Distribute work across available days.
+- Reserve time for project work and reviews.
+- Avoid assigning impossible workloads.
+- Keep activities connected to their parent weekly objective.
+- Preserve monthly and capstone deadlines.
+- Support manual adjustment.
+- Record rescheduling history.
+- Recalculate future work when plans change without overwriting completed history.
+
+If a task exceeds daily availability, split it into meaningful sessions where possible.
+
+Do not split activities so aggressively that the learner loses sight of the actual objective.
+
+### 6.4 Scheduling Output
+
+For every date, the system should provide:
+
+- Scheduled activities.
+- Priority.
+- Estimated duration.
+- Parent weekly objective.
+- Related project.
+- Required deliverable.
+- Relevant resources.
+- Completion criteria.
 - Next recommended action.
 
-### Mentor Dashboard
+## 7. Daily Driver Interface
 
-Show:
+Reframe `/learn` as the main **My Day / Career Execution** workspace.
 
-- Assigned learners.
-- Learner progress.
-- Outstanding reviews.
-- Submitted evidence.
-- Overdue activities.
-- Blockers requiring attention.
-- Project updates.
+Suggested navigation:
 
-### Administrator Dashboard
+- Today
+- Roadmap
+- Projects
+- Reviews
+- Progress
+- Collaboration
+- Portfolio
 
-Show:
+### Today View
 
-- Cohort overview.
-- Participant count.
-- Pathway distribution.
-- Roadmap assignment status.
-- Daily and weekly participation.
-- Monthly progress.
-- Learners requiring intervention.
-- Mentor assignments.
-- Project progress.
+Display:
 
-Use server-side pagination and efficient database queries.
+1. Career objective and selected pathway.
+2. Current programme week and month.
+3. Today's priority.
+4. Today's scheduled activities.
+5. Time estimates.
+6. Project context.
+7. Upcoming deadlines.
+8. Overdue work.
+9. Pending reviews.
+10. Notifications.
+11. Mentor feedback.
+12. Next recommended action.
 
-## 11. Authentication and Authorization
+### Activity Interaction
 
-The existing assessment is public and does not require a user account.
+Each activity should support:
 
-Preserve this functionality.
+- View details.
+- Start.
+- Pause or resume.
+- Mark as completed by learner.
+- Reschedule.
+- Record time spent.
+- Record work summary.
+- Report blockers.
+- Submit evidence.
+- Request review.
 
-For the new workspace:
+Avoid requiring users to fill multiple unrelated forms for a single activity.
 
-- Use Supabase Auth.
-- Support email-based authentication.
-- Support account recovery.
-- Create profiles linked to Auth user IDs.
-- Introduce cohort memberships.
-- Introduce role-based access.
-- Implement explicit RLS policies.
+## 8. Project and Capstone Tracking
 
-### Existing Participant Claiming
-
-Do not match assessment records using names alone.
+### 8.1 Project Types
 
 Support:
 
-- Secure assessment result token claiming.
-- Administrator-issued invitations.
-- Manual enrollment when necessary.
+- Daily micro-builds.
+- Weekly mini-projects.
+- Monthly integrated projects.
+- Capstone projects.
+- Collaborative team projects.
 
-Validate claim tokens server-side against stored hashes.
+Daily micro-builds may be activity deliverables rather than separate project records. Do not create unnecessary project records for every small task.
 
-Prevent repeated claims and unauthorized linking.
+### 8.2 Project Dashboard
 
-### Authorization Rules
+Show:
 
-- Learners can modify their own execution records.
-- Learners can access their own private journals.
-- Learners can view their assigned roadmaps.
-- Mentors can access assigned learners.
-- Administrators can manage authorized cohorts.
-- No user can modify their own role.
-- Public users cannot read private learner data.
-- Private evidence is only accessible to authorized users.
+- Active projects.
+- Project type.
+- Objectives.
+- Current milestones.
+- Outstanding deliverables.
+- Deadlines.
+- Evidence.
+- Review status.
+- Team responsibilities.
+- Capstone progress.
 
-## 12. Assessment Preservation
+### 8.3 Project Review
 
-The original assessment must remain operational.
+Evaluate against explicit acceptance criteria.
 
-Before modifying scoring:
+A project should not be considered complete solely because a learner marks its status complete.
 
-1. Preserve the original scoring configuration.
-2. Evaluate scoring opportunities across all 13 pathways.
-3. Review tie handling.
-4. Design and test a calibrated model.
-5. Introduce new scoring as a new assessment version.
-6. Preserve historical submissions and recommendations.
+Track:
 
-Do not recalculate historical results using new scoring rules.
+- Learner completion.
+- Evidence submitted.
+- Review requested.
+- Reviewer feedback.
+- Accepted or requires improvement.
+- Final verification.
 
-The learner's confirmed pathway must remain separate from the assessment's recommended pathway.
+## 9. Review Engine
 
-## 13. Security and Reliability
+### 9.1 Daily Review
+
+Create a daily review using actual records.
+
+Include:
+
+- Scheduled activities.
+- Completed activities.
+- Incomplete activities.
+- Time spent.
+- Evidence submitted.
+- Blockers.
+- Journal reflection.
+- Project progress.
+
+Produce:
+
+- Daily achievement summary.
+- Unfinished work.
+- Issues requiring attention.
+- Suggested corrective actions.
+- Recommended next-day priorities.
+
+### 9.2 Weekly Review
+
+Include:
+
+- Weekly objectives.
+- Daily execution history.
+- Project deliverables.
+- Evidence.
+- Mentor and peer feedback.
+- Outstanding blockers.
+
+Produce:
+
+- Weekly performance summary.
+- Objectives achieved.
+- Objectives missed.
+- Quality observations.
+- Improvement actions.
+- Next-week plan adjustments.
+
+### 9.3 Monthly Review
+
+Include:
+
+- Monthly outcomes.
+- Project completion.
+- Competencies demonstrated.
+- Capstone progress.
+- Evidence quality.
+- Mentor feedback.
+
+Produce:
+
+- Monthly progress report.
+- Competency gaps.
+- Project evaluation.
+- Next-month priorities.
+- Roadmap adjustments.
+
+### 9.4 Review Storage
+
+Reuse the existing `reviews` table where suitable.
+
+Add fields or relationships only when required.
+
+Reviews should reference:
+
+- Learner.
+- Roadmap.
+- Review period.
+- Relevant activities.
+- Projects.
+- Evidence.
+- Reviewer.
+- Findings.
+- Improvement actions.
+
+Prevent duplicate scheduled reviews for the same learner and period.
+
+### 9.5 Review Modes
+
+**Deterministic review**
+
+Use persisted activity status, evidence, deadlines and acceptance criteria.
+
+**AI-assisted review**
+
+Use an approved provider adapter to synthesize available records and suggest feedback.
+
+**Human review**
+
+Allow mentors to confirm, amend or add formal feedback.
+
+AI must never fabricate project inspection or claim that a repository was reviewed without actual access to its contents.
+
+## 10. AI-Assisted Daily Driver
+
+Build a provider-independent server-side AI interface.
+
+Suggested internal responsibilities:
+
+- Explain today's activities.
+- Break an activity into manageable steps.
+- Explain acceptance criteria.
+- Summarize execution records.
+- Identify recurring blockers.
+- Draft daily and weekly reviews.
+- Suggest corrective activities.
+- Recommend schedule adjustments.
+
+### Context
+
+Only provide the minimum necessary authorized context:
+
+- Selected pathway.
+- Current roadmap.
+- Scheduled activities.
+- Relevant project information.
+- Execution records.
+- Submitted evidence descriptions.
+- Previous review outcomes.
+
+### Safety and Reliability
+
+- Validate AI output.
+- Keep structured outputs schema-constrained.
+- Never allow AI to modify a published roadmap without confirmation.
+- Never allow AI to mark work verified.
+- Label AI-generated feedback.
+- Provide a manual fallback.
+- Record meaningful recommendations and user acceptance.
+
+Actual code review of GitHub repositories should require a separately authorized repository-access integration. A URL alone is not evidence that Pathfinder inspected the source code.
+
+## 11. Notification System
+
+### 11.1 Database Design
+
+Introduce:
+
+#### `notifications`
+
+Suggested fields:
+
+- id
+- user_id
+- learner_id
+- notification_type
+- title
+- body
+- action_url
+- metadata
+- idempotency_key
+- read_at
+- created_at
+
+#### `notification_preferences`
+
+Suggested fields:
+
+- user_id
+- timezone
+- in_app_enabled
+- email_enabled
+- daily_plan_reminder_enabled
+- daily_plan_reminder_time
+- end_of_day_reminder_enabled
+- end_of_day_reminder_time
+- weekly_review_reminder_enabled
+- weekly_review_day
+- weekly_review_time
+- monthly_review_reminder_enabled
+- monthly_review_day
+- monthly_review_time
+- deadline_reminders_enabled
+- mentor_feedback_enabled
+- project_notifications_enabled
+- quiet_hours_start
+- quiet_hours_end
+- created_at
+- updated_at
+
+#### `notification_deliveries`
+
+Suggested fields:
+
+- id
+- notification_id
+- channel
+- status
+- attempt_count
+- provider_message_id
+- next_attempt_at
+- delivered_at
+- last_error
+- created_at
+- updated_at
+
+Use unique idempotency keys to prevent duplicate notifications.
+
+### 11.2 Event Types
 
 Implement:
 
-- Server-side Zod validation.
-- RLS for private records.
-- Secure authentication.
-- Role validation.
-- Rate limiting.
-- Request-size limits.
-- Private evidence storage.
-- Safe external URL handling.
-- CSV formula-injection prevention.
-- Audit logs.
-- Database indexes.
-- Transactional enrollment and pathway assignment.
-- Appropriate error handling.
+- daily_plan_available.
+- daily_plan_reminder.
+- activity_due_soon.
+- activity_overdue.
+- end_of_day_review_due.
+- weekly_review_due.
+- monthly_review_due.
+- mentor_feedback_received.
+- evidence_needs_improvement.
+- improvement_action_assigned.
+- project_milestone_due.
+- project_assignment_received.
+- project_update_received.
+
+### 11.3 Delivery Channels
+
+**In-app notifications**
+
+Required in this release.
+
+Provide:
+
+- Notification badge.
+- Notification list.
+- Read/unread status.
+- Deep links to the relevant activity, review or project.
+- Mark as read.
+- Mark all as read.
+
+**Email notifications**
+
+Provide a server-side email provider adapter.
+
+Do not bind business logic directly to a single email vendor.
+
+Use environment configuration for provider credentials and sender identity.
+
+Email failures must not prevent in-app notification creation.
+
+**Browser push**
+
+Defer until the in-app and email notification systems are reliable.
+
+### 11.4 Scheduler
+
+Implement a protected scheduled processing endpoint.
+
+Suggested route:
+
+`/api/cron/notifications`
+
+Requirements:
+
+- Validate a server-only cron secret.
+- Find due reminder events.
+- Respect user timezone.
+- Respect quiet hours.
+- Respect preferences.
+- Generate idempotent notification records.
+- Queue email delivery.
+- Retry failed email deliveries safely.
+- Limit each processing batch.
+- Record execution outcomes.
+
+Use the existing hosting platform's supported scheduled execution mechanism after verifying the deployment plan.
+
+Do not introduce a new queue service for the initial implementation.
+
+### 11.5 Notification Behavior
+
+- Do not send duplicate reminders.
+- Avoid repeatedly reminding users about the same overdue activity.
+- Use configurable reminder windows.
+- Prefer grouped summaries when multiple activities are due.
+- Do not send notifications for disabled categories.
+- Do not expose private evidence or review contents in email previews.
+- Provide a clear action link.
+
+## 12. Dashboard and Reporting
+
+### Learner
+
+- Today.
+- Current week.
+- Current month.
+- Active projects.
+- Capstone.
+- Progress.
+- Notifications.
+- Pending reviews.
+- Mentor feedback.
+
+### Mentor
+
+- Assigned learners.
+- Daily and weekly activity.
+- Learners requiring attention.
+- Evidence awaiting review.
+- Project reviews.
+- Capstone progress.
+- Improvement actions.
+
+### Administrator
+
+- Cohort activity.
+- Roadmap assignments.
+- Pathway distribution.
+- Project progress.
+- Review completion.
+- Notification delivery health.
+- Learners requiring intervention.
+
+Use server-side pagination and database aggregation.
+
+Do not calculate professional competence from task completion percentages alone.
+
+## 13. Migration and Backward Compatibility
+
+Use ordered additive migrations.
+
+Before adding or changing tables:
+
+1. Inspect the actual live schema.
+2. Compare it against migrations 0001–0005.
+3. Verify which migrations are applied.
+4. Identify existing records requiring backfill.
+5. Preserve existing JSON roadmap snapshots.
+6. Add new relationships without deleting old columns.
+7. Create a controlled backfill process.
+8. Test migration behavior on a safe environment.
+9. Verify RLS after migration.
+
+Do not assume that migration files in the repository have been applied to production.
+
+Do not automatically regenerate or overwrite existing learner roadmaps.
 
 ## 14. Testing Strategy
 
-### Unit Tests
+### Roadmap Tests
 
-- Roadmap template processing.
-- Roadmap personalization.
-- Activity scheduling.
-- Progress calculation.
-- Review validation.
-- Competency status.
-- Activity status transitions.
+- Template content is loaded correctly.
+- Template version is preserved.
+- Daily, weekly and monthly structure is generated correctly.
+- Weekly projects connect to monthly outcomes.
+- Monthly outcomes connect to capstone where configured.
+- Individual adjustments do not alter templates.
 
-### Integration Tests
+### Scheduling Tests
 
-- User onboarding.
-- Cohort enrollment.
-- Assessment result claiming.
-- Pathway confirmation.
-- Roadmap assignment.
-- Activity tracking.
-- Evidence submission.
-- Daily and weekly reviews.
-- Mentor feedback.
-- Collaboration and team projects.
+- Date calculations.
+- Timezone behavior.
+- Available-day constraints.
+- Daily workload capacity.
+- Dependencies.
+- Rescheduling.
+- Overdue activities.
+- Completed activity preservation.
+
+### Review Tests
+
+- Daily review calculations.
+- Weekly review aggregation.
+- Monthly review aggregation.
+- Evidence-based acceptance criteria.
+- Duplicate review prevention.
+- AI fallback behavior.
+
+### Notification Tests
+
+- Event creation.
+- Idempotency.
+- User preferences.
+- Timezone handling.
+- Quiet hours.
+- Duplicate prevention.
+- Email retries.
+- Unauthorized scheduler invocation.
 
 ### Security Tests
 
-- Learner A cannot access Learner B's private records.
-- Learners cannot change their roles.
-- Mentors cannot access unauthorized learners.
-- Private evidence cannot be accessed publicly.
-- Assessment tokens cannot be claimed repeatedly.
-- Unauthorized users cannot modify roadmaps.
-- Cohort content respects membership and visibility.
+- Learner ownership.
+- Mentor assignment restrictions.
+- Administrator restrictions.
+- RLS.
+- Private notification access.
+- Private evidence access.
+- Server action authorization.
 
 ### Release Verification
 
@@ -988,85 +922,113 @@ npm test
 npm run build
 ```
 
-Verify database migrations and RLS against the configured Supabase project.
-
-Perform browser tests on mobile and desktop.
+Also run authenticated integration tests and production smoke tests.
 
 Report actual results.
 
-## 15. Immediate Implementation Strategy
+## 15. Implementation Sequence
 
-Because the workation has started, prioritize a usable MVP.
+### Phase 0 — Reconciliation and Security
 
-### Phase A — Participant Access
+- Reconcile `progress.md`.
+- Verify migrations 0001–0005.
+- Fix learner ownership checks.
+- Fix mentor authorization gaps.
+- Establish integration test baseline.
 
-- Cohort setup.
-- Learner accounts.
-- Participant enrollment.
-- Pathway confirmation.
+### Phase 1 — Roadmap and Project Structure
 
-### Phase B — Career Roadmaps
+- Improve template authoring.
+- Add template projects.
+- Implement actual template-driven assignment.
+- Create individual milestone and project snapshots.
+- Preserve capstone relationships.
 
-- Pathway roadmap templates.
-- Individual roadmap assignment.
-- Daily activities.
-- Weekly objectives.
-- Monthly milestones.
+### Phase 2 — Daily Scheduling and Daily Driver
 
-### Phase C — Execution
+- Add learner scheduling preferences.
+- Implement date-based scheduling.
+- Add workload and dependency handling.
+- Improve `/learn` into a Today dashboard.
+- Implement activity execution and rescheduling.
 
-- Learner dashboard.
-- Daily progress records.
-- Activity tracking.
-- Learning journal.
-- Evidence submission.
+### Phase 3 — Project and Capstone Tracking
 
-### Phase D — Accountability
+- Connect activities to projects.
+- Implement weekly and monthly projects.
+- Implement project deliverables.
+- Implement capstone milestones.
+- Connect team projects to learner roadmaps.
 
-- Daily reflection.
-- Weekly reviews.
-- Mentor feedback.
-- Roadmap adjustments.
+### Phase 4 — Review Engine
 
-### Phase E — Collaboration
+- Daily review.
+- Weekly review.
+- Monthly review.
+- Evidence and acceptance criteria.
+- Improvement actions.
+- Roadmap adjustment workflow.
 
-- Discussions.
+### Phase 5 — Notifications
+
+- In-app notification centre.
+- Notification preferences.
+- Reminder generation.
+- Protected scheduler.
+- Email delivery.
+- Retry and idempotency.
+
+### Phase 6 — AI-Assisted Review
+
+- Provider-independent AI adapter.
+- Daily summaries.
+- Weekly synthesis.
+- Blocker analysis.
+- Corrective recommendations.
+- Manual fallback.
+
+### Phase 7 — Mentor, Collaboration and Dashboard
+
+- Improve mentor review queue.
+- Project and capstone reviews.
 - Peer feedback.
-- Accountability partnerships.
-- Team projects.
+- Integrated dashboards.
+- Notification delivery reporting.
 
-### Phase F — Reporting
+### Phase 8 — Quality Assurance and Production Release
 
-- Competency records.
-- Progress reports.
-- Portfolio.
-- Administrator insights.
+- Regression tests.
+- Security tests.
+- Migration verification.
+- Authenticated end-to-end tests.
+- Mobile and desktop testing.
+- Production smoke tests.
 
 ## 16. OpenCode Execution Protocol
 
-OpenCode must implement incrementally.
+OpenCode must work incrementally.
 
 For every phase:
 
-1. Inspect relevant existing files.
-2. Explain the proposed changes.
-3. Identify affected routes and components.
-4. Identify database migrations.
-5. Identify authorization implications.
+1. Inspect the relevant existing implementation.
+2. Explain the exact problem being addressed.
+3. Identify affected files.
+4. Identify database changes.
+5. Identify security implications.
 6. Implement the smallest coherent feature.
 7. Add tests.
-8. Run verification.
-9. Report results and limitations.
+8. Run relevant checks.
+9. Report actual results.
 10. Wait for approval before proceeding to the next major phase.
+
+Do not implement the entire release in one uncontrolled operation.
 
 ### First Assignment
 
-Execute Milestone 0.
+Start with Phase 0.
 
-Then propose and implement the smallest safe Phase A foundation.
+Then implement Phase 1 before building more dashboard features.
 
-Do not attempt the entire release in one operation.
+The most important correction is to ensure that the actual published roadmap template — including its daily activities, weekly objectives, projects, monthly milestones and capstone — becomes the source of truth for every learner's execution plan.
 
-**The immediate engineering objective is to give every workation participant a clear career direction, a practical roadmap and a functional system for tracking daily execution.**
-
-Pathfinder must remain focused on career development and accountability, while Ruach remains responsible for structured learning and technical skill delivery.
+**Pathfinder must become the system users open to know what to do, the system they return to report what they did, and the system that helps them understand how well they did and what comes next.**

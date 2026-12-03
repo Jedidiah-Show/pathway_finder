@@ -50,7 +50,6 @@ const availabilitySchema = z.enum(
 );
 
 export const pathwaySelectionSchema = z.object({
-  learnerId: z.string().uuid(),
   pathwayId: z.enum(["FE", "BE", "FS", "AI", "ML", "DA", "DS", "DE", "CP", "CY", "QA", "MO", "UX"]),
   reason: z.string().trim().min(3, "Describe why you selected this pathway.").max(500),
 });
@@ -87,8 +86,39 @@ export const roadmapAssignmentSchema = z.object({
   careerObjective: z.string().trim().min(3).max(300),
 });
 
+export const roadmapHierarchySchema = z.object({
+  templateId: z.string().uuid(),
+  careerObjective: z.string().trim().min(3).max(300).optional(),
+  competencies: z.array(z.object({
+    name: z.string().trim().min(2).max(150),
+    description: z.string().trim().max(1000).optional(),
+  })).min(1),
+  monthlyOutcomes: z.array(z.object({
+    monthNumber: z.number().int().min(1).max(12),
+    title: z.string().trim().min(3).max(150),
+    description: z.string().trim().max(1000).optional(),
+    acceptanceCriteria: z.array(z.string().trim().min(1)).min(1),
+  })).min(1),
+  weeklyObjectives: z.array(z.object({
+    weekNumber: z.number().int().min(1).max(52),
+    title: z.string().trim().min(3).max(150),
+    description: z.string().trim().max(1000).optional(),
+  })).min(1),
+  dailyActivities: z.array(z.object({
+    dayNumber: z.number().int().min(1).max(365),
+    title: z.string().trim().min(3).max(150),
+    description: z.string().trim().max(1000).optional(),
+    activityType: z.enum(["learn","practise","build","demonstrate","review"]),
+    estimatedMinutes: z.number().int().min(0).max(1440),
+  })).min(1),
+  capstone: z.object({
+    title: z.string().trim().min(3).max(150),
+    problemStatement: z.string().trim().min(3).max(2000),
+    deliverables: z.array(z.string().trim().min(1)).min(1),
+  }),
+});
+
 export const dailyExecutionSchema = z.object({
-  learnerId: z.string().uuid(),
   roadmapId: z.string().uuid(),
   activityId: z.string().min(3).max(200),
   executionDate: z.string().date(),
@@ -131,6 +161,18 @@ export const teamProjectSchema = z.object({
   title: z.string().trim().min(2).max(150),
   description: z.string().trim().max(1000),
   objectives: z.string().trim().max(2000),
+});
+
+export const rescheduleSchema = z.object({
+  activityId: z.string().uuid(),
+  scheduledDate: z.string().date(),
+  reason: z.string().trim().min(3).max(500),
+});
+
+export const recommendationActionSchema = z.object({
+  recommendationId: z.string().uuid(),
+  status: z.enum(["accepted", "dismissed", "converted"]),
+  scheduledDate: z.string().date().optional().or(z.literal("")),
 });
 
 export const registrationSchema = z.object({

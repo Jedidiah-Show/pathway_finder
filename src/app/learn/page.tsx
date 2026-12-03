@@ -28,6 +28,12 @@ import {
   getReviewsForLearner,
   getSubmissionsByLearner,
   updateLearnerRoadmapActivityStatus,
+  requireLearnerOwner,
+  getLearnerProjectRecords,
+  getLearnerTodayActivities,
+  getReviewRecommendations,
+  updateReviewRecommendation,
+  rescheduleLearnerActivity,
 } from "@/lib/supabase/admin";
 import type { EvidenceRecord } from "@/lib/supabase/admin";
 import type { JournalEntryRecord } from "@/lib/supabase/admin";
@@ -37,6 +43,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { PATHWAYS, type PathwayId } from "@/lib/assessment/pathways";
 import { pathwaySelectionSchema } from "@/lib/validation";
 import { dailyExecutionSchema } from "@/lib/validation";
+import { rescheduleSchema } from "@/lib/validation";
+import { assertOwnedLearner } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
 
@@ -55,11 +63,59 @@ async function safeFetch<T>(fn: () => Promise<T[]>, fallback: T[] = []): Promise
 
 async function toggleActivityStatus(formData: FormData) {
   "use server";
-  const learnerId = formData.get("learnerId") as string;
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const learner = await requireLearnerOwner(user.id, user.email ?? null);
+  assertOwnedLearner(user.id, null, learner.id);
   const roadmapId = formData.get("roadmapId") as string;
   const activityId = formData.get("activityId") as string;
   const status = formData.get("status") as "planned" | "in_progress" | "completed";
-  await updateLearnerRoadmapActivityStatus({ learnerId, roadmapId, activityId, status });
+  await updateLearnerRoadmapActivityStatus({ authUserId: user.id, learnerId: learner.id, roadmapId, activityId, status });
+  redirect("/learn");
+}
+
+async function rescheduleActivity(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const learner = await requireLearnerOwner(user.id, user.email ?? null);
+  const parsed = rescheduleSchema.safeParse({
+    activityId: formData.get("activityId"),
+    scheduledDate: formData.get("scheduledDate"),
+    reason: formData.get("reason"),
+  });
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid reschedule.");
+  await rescheduleLearnerActivity({
+    authUserId: user.id,
+    learnerId: learner.id,
+    activityId: parsed.data.activityId,
+    scheduledDate: parsed.data.scheduledDate,
+    reason: parsed.data.reason,
+  });
+  redirect("/learn");
+}
+
+async function updateRecommendation(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const learner = await requireLearnerOwner(user.id, user.email ?? null);
+  const recommendationId = String(formData.get("recommendationId") ?? "");
+  const status = String(formData.get("status") ?? "");
+  const scheduledDate = String(formData.get("scheduledDate") ?? "");
+  if (!recommendationId || !["accepted", "dismissed", "converted"].includes(status)) {
+    throw new Error("Invalid recommendation action.");
+  }
+  await updateReviewRecommendation({
+    authUserId: user.id,
+    recommendationId,
+    learnerId: learner.id,
+    status: status as "accepted" | "dismissed" | "converted",
+    scheduledDate: scheduledDate || null,
+  });
   redirect("/learn");
 }
 
@@ -70,7 +126,6 @@ async function submitDailyExecution(formData: FormData) {
   if (!user) redirect("/login");
 
   const parsed = dailyExecutionSchema.safeParse({
-    learnerId: formData.get("learnerId"),
     roadmapId: formData.get("roadmapId"),
     activityId: formData.get("activityId"),
     executionDate: formData.get("executionDate"),
@@ -81,8 +136,11 @@ async function submitDailyExecution(formData: FormData) {
   });
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid daily execution.");
 
+  const learner = await requireLearnerOwner(user.id, user.email ?? null);
+  assertOwnedLearner(user.id, null, learner.id);
   await createDailyExecutionLog({
-    learnerId: parsed.data.learnerId,
+    authUserId: user.id,
+    learnerId: learner.id,
     roadmapId: parsed.data.roadmapId,
     activityId: parsed.data.activityId,
     executionDate: parsed.data.executionDate,
@@ -96,14 +154,19 @@ async function submitDailyExecution(formData: FormData) {
 
 async function submitEvidence(formData: FormData) {
   "use server";
-  const learnerId = formData.get("learnerId") as string;
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const learner = await requireLearnerOwner(user.id, user.email ?? null);
+  assertOwnedLearner(user.id, null, learner.id);
   const activityId = formData.get("activityId") as string;
   const evidenceType = formData.get("evidenceType") as string;
   const title = formData.get("title") as string;
   const description = formData.get("description") as string | null;
   const externalUrl = formData.get("externalUrl") as string;
   await createEvidence({
-    learnerId,
+    authUserId: user.id,
+    learnerId: learner.id,
     activityId,
     evidenceType,
     title,
@@ -115,7 +178,11 @@ async function submitEvidence(formData: FormData) {
 
 async function submitJournalEntry(formData: FormData) {
   "use server";
-  const learnerId = formData.get("learnerId") as string;
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const learner = await requireLearnerOwner(user.id, user.email ?? null);
+  assertOwnedLearner(user.id, null, learner.id);
   const activityId = (formData.get("activityId") as string) || null;
   const entryDate = formData.get("entryDate") as string;
   const whatILearned = formData.get("whatILearned") as string | null;
@@ -125,7 +192,8 @@ async function submitJournalEntry(formData: FormData) {
   const resolution = formData.get("resolution") as string | null;
   const nextSteps = formData.get("nextSteps") as string | null;
   await createJournalEntry({
-    learnerId,
+    authUserId: user.id,
+    learnerId: learner.id,
     activityId,
     entryDate,
     whatILearned,
@@ -140,7 +208,11 @@ async function submitJournalEntry(formData: FormData) {
 
 async function submitReview(formData: FormData) {
   "use server";
-  const learnerId = formData.get("learnerId") as string;
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const learner = await requireLearnerOwner(user.id, user.email ?? null);
+  assertOwnedLearner(user.id, null, learner.id);
   const activityId = (formData.get("activityId") as string) || null;
   const reviewType = (formData.get("reviewType") as string) || "daily_self_review";
   const periodStart = formData.get("periodStart") as string | null;
@@ -151,7 +223,8 @@ async function submitReview(formData: FormData) {
   const actionItems = formData.get("actionItems") as string | null;
   const overallFeedback = formData.get("overallFeedback") as string | null;
   await createReview({
-    learnerId,
+    authUserId: user.id,
+    learnerId: learner.id,
     activityId,
     reviewType,
     periodStart,
@@ -173,17 +246,17 @@ async function confirmPathway(formData: FormData) {
   if (!user) redirect("/login");
 
   const parsed = pathwaySelectionSchema.safeParse({
-    learnerId: formData.get("learnerId"),
     pathwayId: formData.get("pathwayId"),
     reason: formData.get("reason"),
   });
   if (!parsed.success) {
     throw new Error(parsed.error.issues[0]?.message ?? "Invalid pathway selection.");
   }
+  const learner = await requireLearnerOwner(user.id, user.email ?? null);
 
   await confirmLearnerPathway({
     authUserId: user.id,
-    learnerId: parsed.data.learnerId,
+    learnerId: learner.id,
     pathwayId: parsed.data.pathwayId,
     reason: parsed.data.reason,
   });
@@ -204,6 +277,14 @@ export default async function LearnPage() {
   const confirmedPathway = learner ? await getConfirmedLearnerPathway(learner.id) : null;
   const roadmaps = learner ? await safeFetch(() => getLearnerRoadmaps(learner.id)) : [];
   const latestRoadmap = roadmaps[0];
+  let projectRecords: Awaited<ReturnType<typeof getLearnerProjectRecords>> | null = null;
+  if (learner && latestRoadmap) {
+    try {
+      projectRecords = await getLearnerProjectRecords(learner.id, latestRoadmap.id);
+    } catch (error) {
+      console.error("Learner project records unavailable", error);
+    }
+  }
   const persistedRoadmap = latestRoadmap
     ? (latestRoadmap.roadmap as PersistedCareerRoadmap)
     : null;
@@ -213,6 +294,23 @@ export default async function LearnPage() {
   const learnerEvidence = learner ? await safeFetch(() => getEvidenceForLearner(learner.id)) : [];
   const journalEntries = learner ? await safeFetch(() => getJournalEntriesForLearner(learner.id)) : [];
   const learnerReviews = learner ? await safeFetch(() => getReviewsForLearner(learner.id)) : [];
+  let reviewRecommendations: Array<Record<string, unknown>> = [];
+  if (learner) {
+    try {
+      reviewRecommendations = await getReviewRecommendations(learner.id);
+    } catch (error) {
+      console.error("Review recommendations unavailable", error);
+    }
+  }
+  const todayKey = new Date().toISOString().slice(0, 10);
+  let todayPlan = { today: [] as Awaited<ReturnType<typeof getLearnerTodayActivities>>["today"], overdue: [] as Awaited<ReturnType<typeof getLearnerTodayActivities>>["overdue"], upcoming: [] as Awaited<ReturnType<typeof getLearnerTodayActivities>>["upcoming"] };
+  if (learner) {
+    try {
+      todayPlan = await getLearnerTodayActivities(learner.id, todayKey);
+    } catch (error) {
+      console.error("Scheduled activities unavailable", error);
+    }
+  }
 
   return (
     <div className="container max-w-5xl py-10 sm:py-14">
@@ -227,6 +325,99 @@ export default async function LearnPage() {
           <p className="text-sm text-muted-foreground">Welcome to your Pathfinder learning space.</p>
         </div>
       </div>
+      {learner ? (
+        <Card className="card-surface mt-8 border-primary/20">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Today</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap gap-2 text-xs">
+              <Badge variant="default">{todayPlan.today.length} today</Badge>
+              <Badge variant="outline">{todayPlan.overdue.length} overdue</Badge>
+              <Badge variant="secondary">{todayPlan.upcoming.length} upcoming</Badge>
+            </div>
+            {reviewRecommendations.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Review recommendations
+                </p>
+                {reviewRecommendations.slice(0, 3).map((recommendation) => (
+                  <div key={String(recommendation.id)} className="rounded-lg border border-amber-400/20 bg-amber-400/5 p-2">
+                    <p className="text-sm font-medium">{String(recommendation.title)}</p>
+                    {recommendation.description ? (
+                      <p className="mt-1 text-xs text-muted-foreground">{String(recommendation.description)}</p>
+                    ) : null}
+                    <form action={updateRecommendation} className="mt-2 flex flex-wrap gap-2">
+                      <input type="hidden" name="recommendationId" value={String(recommendation.id)} />
+                      <Input
+                        name="scheduledDate"
+                        type="date"
+                        className="h-8 w-40 text-xs"
+                        defaultValue={todayKey}
+                      />
+                      <Button type="submit" name="status" value="accepted" size="sm" variant="outline">
+                        Accept
+                      </Button>
+                      <Button type="submit" name="status" value="converted" size="sm">
+                        Convert to activity
+                      </Button>
+                      <Button type="submit" name="status" value="dismissed" size="sm" variant="ghost">
+                        Dismiss
+                      </Button>
+                    </form>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {todayPlan.today.length === 0 && todayPlan.overdue.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No scheduled work is due today or overdue. Review your upcoming priorities.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {[...todayPlan.overdue, ...todayPlan.today]
+                  .sort((a, b) => a.priority - b.priority)
+                  .slice(0, 5)
+                  .map((activity) => (
+                    <li key={activity.id} className="rounded-lg border border-white/10 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-medium">{activity.title}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {activity.activity_type} · ~{activity.estimated_minutes} min · priority {activity.priority}
+                          </p>
+                        </div>
+                        <Badge variant="outline">
+                          {activity.blocked ? "blocked" : activity.status}
+                        </Badge>
+                      </div>
+                      {activity.description ? (
+                        <p className="mt-2 text-xs text-muted-foreground">{activity.description}</p>
+                      ) : null}
+                      <form action={rescheduleActivity} className="mt-3 flex flex-wrap gap-2">
+                        <input type="hidden" name="activityId" value={activity.id} />
+                        <Input
+                          name="scheduledDate"
+                          type="date"
+                          className="h-8 w-40 text-xs"
+                          defaultValue={todayKey}
+                        />
+                        <Input
+                          name="reason"
+                          placeholder="Reason"
+                          className="h-8 min-w-40 flex-1 text-xs"
+                          required
+                          minLength={3}
+                        />
+                        <Button type="submit" size="sm" variant="outline">Reschedule</Button>
+                      </form>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {learner ? (
         <Card className="card-surface mt-8">
@@ -281,7 +472,6 @@ export default async function LearnPage() {
                 )}
                 {learner ? (
                   <form action={confirmPathway} className="grid gap-3 sm:grid-cols-2">
-                    <input type="hidden" name="learnerId" value={learner.id} />
                     <div className="space-y-2">
                       <Label htmlFor="pathwayId">Choose pathway</Label>
                       <Select name="pathwayId" defaultValue={confirmedPathway?.pathway_id ?? undefined}>
@@ -312,6 +502,22 @@ export default async function LearnPage() {
                       <Button type="submit" size="sm">Confirm pathway</Button>
                     </div>
                   </form>
+                ) : null}
+                {projectRecords ? (
+                  <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
+                    <span className="rounded-md border border-white/10 px-2 py-1">
+                      {projectRecords.monthly.length} monthly project
+                      {projectRecords.monthly.length === 1 ? "" : "s"}
+                    </span>
+                    <span className="rounded-md border border-white/10 px-2 py-1">
+                      {projectRecords.weekly.length} weekly project
+                      {projectRecords.weekly.length === 1 ? "" : "s"}
+                    </span>
+                    <span className="rounded-md border border-white/10 px-2 py-1">
+                      {projectRecords.capstones.length} capstone
+                      {projectRecords.capstones.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
                 ) : null}
               </CardContent>
             </Card>
@@ -404,7 +610,6 @@ export default async function LearnPage() {
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
                                 <form action={toggleActivityStatus} className="flex items-center gap-2">
-                                  <input type="hidden" name="learnerId" value={learner?.id ?? ""} />
                                   <input type="hidden" name="roadmapId" value={persistedRoadmap.id} />
                                   <input type="hidden" name="activityId" value={activity.id} />
                                   <input
@@ -439,7 +644,6 @@ export default async function LearnPage() {
                               </div>
                             </div>
                             <form action={submitDailyExecution} className="grid gap-2 rounded-lg border border-white/10 p-3 sm:grid-cols-2">
-                              <input type="hidden" name="learnerId" value={learner?.id ?? ""} />
                               <input type="hidden" name="roadmapId" value={latestRoadmap?.id ?? ""} />
                               <input type="hidden" name="activityId" value={activity.id} />
                               <div className="space-y-1">
@@ -514,7 +718,6 @@ export default async function LearnPage() {
                               </div>
                             ) : null}
                             <form action={submitEvidence} className="mt-2 flex gap-2">
-                              <input type="hidden" name="learnerId" value={learner?.id ?? ""} />
                               <input type="hidden" name="activityId" value={activity.id} />
                               <Select defaultValue="other" name="evidenceType">
                                 <SelectTrigger className="h-8 w-[120px]">
@@ -561,7 +764,6 @@ export default async function LearnPage() {
                 </div>
                 <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm">
                   <form action={submitJournalEntry} className="space-y-2">
-                    <input type="hidden" name="learnerId" value={learner.id} />
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div className="flex flex-col gap-1">
                         <Label htmlFor="entryDate">Date</Label>
@@ -720,7 +922,6 @@ export default async function LearnPage() {
                   </div>
                   <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm">
                     <form action={submitReview} className="space-y-2">
-                      <input type="hidden" name="learnerId" value={learner.id} />
                       <div className="grid gap-2 sm:grid-cols-2">
                         <div className="flex flex-col gap-1">
                           <Label htmlFor="reviewType">Type</Label>

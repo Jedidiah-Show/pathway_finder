@@ -12,8 +12,8 @@ import {
   createTeamProject,
   type TeamProjectRecord,
   getDiscussionComments,
-  getDiscussions,
-  getTeamProjects,
+  getAuthorizedDiscussions,
+  getAuthorizedTeamProjects,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -78,10 +78,16 @@ export default async function CollaborationPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/admin/login");
 
-  const discussions = await getDiscussions();
+  const discussions = await getAuthorizedDiscussions({
+    authUserId: user.id,
+    email: user.email ?? null,
+  });
   let teamProjects: TeamProjectRecord[] = [];
   try {
-    teamProjects = await getTeamProjects();
+    teamProjects = await getAuthorizedTeamProjects({
+      authUserId: user.id,
+      email: user.email ?? null,
+    });
   } catch (error) {
     console.error("Team projects unavailable", error);
   }

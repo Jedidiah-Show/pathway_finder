@@ -17,13 +17,19 @@ import {
 import { PATHWAYS } from "@/lib/assessment/pathways";
 import {
   assignRoadmapTemplate,
+  addRoadmapTemplateHierarchy,
   createRoadmapTemplate,
   getCohorts,
   getRoadmapTemplates,
   listLearners,
 } from "@/lib/supabase/admin";
 import { getAdminUser } from "@/lib/supabase/server";
-import { EXPERIENCE_LEVELS, roadmapAssignmentSchema, roadmapTemplateSchema } from "@/lib/validation";
+import {
+  EXPERIENCE_LEVELS,
+  roadmapAssignmentSchema,
+  roadmapHierarchySchema,
+  roadmapTemplateSchema,
+} from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +86,33 @@ async function assignTemplateAction(formData: FormData) {
     cohortId: parsed.data.cohortId || null,
     startDate: parsed.data.startDate,
     careerObjective: parsed.data.careerObjective,
+  });
+  redirect("/admin/roadmaps");
+}
+
+async function authorHierarchyAction(formData: FormData) {
+  "use server";
+  const admin = await getAdminUser();
+  if (!admin) redirect("/admin/login");
+
+  const raw = String(formData.get("hierarchy") ?? "");
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    throw new Error("Hierarchy must be valid JSON.");
+  }
+  const parsed = roadmapHierarchySchema.safeParse(payload);
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid roadmap hierarchy.");
+
+  await addRoadmapTemplateHierarchy({
+    adminAuthUserId: admin.id,
+    templateId: parsed.data.templateId,
+    competencies: parsed.data.competencies,
+    monthlyOutcomes: parsed.data.monthlyOutcomes,
+    weeklyObjectives: parsed.data.weeklyObjectives,
+    dailyActivities: parsed.data.dailyActivities,
+    capstone: parsed.data.capstone,
   });
   redirect("/admin/roadmaps");
 }
@@ -173,6 +206,47 @@ export default async function RoadmapsPage() {
             </div>
             <div className="sm:col-span-2"><Button type="submit">Create template</Button></div>
           </form>
+        </CardContent>
+      </Card>
+
+      <Card className="card-surface mt-8">
+        <CardHeader><CardTitle>Author roadmap hierarchy</CardTitle></CardHeader>
+        <CardContent>
+          {templates.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Create a draft template before authoring hierarchy content.</p>
+          ) : (
+            <form action={authorHierarchyAction} className="space-y-3">
+              <div className="space-y-2">
+                <Label htmlFor="hierarchy-template">Draft template</Label>
+                <Select name="hierarchyTemplateId">
+                  <SelectTrigger id="hierarchy-template"><SelectValue placeholder="Select draft template" /></SelectTrigger>
+                  <SelectContent>
+                    {templates.filter((template) => template.status === "draft").map((template) => (
+                      <SelectItem key={template.id} value={template.id}>{template.title} · v{template.version}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="hierarchy-json">Hierarchy JSON</Label>
+                <textarea
+                  id="hierarchy-json"
+                  name="hierarchy"
+                  rows={16}
+                  required
+                  className="w-full rounded-md border border-white/10 bg-white/[0.02] p-3 font-mono text-xs"
+                  defaultValue={
+                    '{"templateId":"","careerObjective":"","competencies":[],"monthlyOutcomes":[],"weeklyObjectives":[],"dailyActivities":[],"capstone":{"title":"","problemStatement":"","deliverables":[]}}'
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Include the selected template ID and the complete competencies, monthly outcomes,
+                  weekly objectives, dated activity definitions and capstone.
+                </p>
+              </div>
+              <Button type="submit">Save hierarchy</Button>
+            </form>
+          )}
         </CardContent>
       </Card>
 

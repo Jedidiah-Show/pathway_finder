@@ -9,7 +9,10 @@ import {
   pathwaySelectionSchema,
   reviewSchema,
   roadmapAssignmentSchema,
+  roadmapHierarchySchema,
   roadmapTemplateSchema,
+  rescheduleSchema,
+  recommendationActionSchema,
   submissionSchema,
   teamProjectSchema,
 } from "./validation";
@@ -58,7 +61,6 @@ describe("submission validation", () => {
   it("accepts and rejects pathway confirmation inputs", () => {
     expect(
       pathwaySelectionSchema.safeParse({
-        learnerId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
         pathwayId: "FE",
         reason: "I enjoy building accessible interfaces.",
       }).success,
@@ -66,7 +68,6 @@ describe("submission validation", () => {
 
     expect(
       pathwaySelectionSchema.safeParse({
-        learnerId: "not-a-uuid",
         pathwayId: "UNKNOWN",
         reason: "x",
       }).success,
@@ -140,10 +141,36 @@ describe("submission validation", () => {
     ).toBe(false);
   });
 
+  it("validates complete roadmap hierarchy authoring", () => {
+    expect(
+      roadmapHierarchySchema.safeParse({
+        templateId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        careerObjective: "Become a frontend engineer",
+        competencies: [{ name: "Accessible interfaces", description: "Build accessible UI." }],
+        monthlyOutcomes: [{
+          monthNumber: 1,
+          title: "Frontend foundations",
+          acceptanceCriteria: ["Responsive interface delivered"],
+        }],
+        weeklyObjectives: [{ weekNumber: 1, title: "Build semantic pages" }],
+        dailyActivities: [{
+          dayNumber: 1,
+          title: "Build a semantic page",
+          activityType: "build",
+          estimatedMinutes: 90,
+        }],
+        capstone: {
+          title: "Frontend portfolio",
+          problemStatement: "Build a demonstrable portfolio application.",
+          deliverables: ["Deployed application", "Repository"],
+        },
+      }).success,
+    ).toBe(true);
+  });
+
   it("validates daily execution logs", () => {
     expect(
       dailyExecutionSchema.safeParse({
-        learnerId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
         roadmapId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
         activityId: "rm_FE-day-1",
         executionDate: "2026-12-02",
@@ -156,7 +183,6 @@ describe("submission validation", () => {
 
     expect(
       dailyExecutionSchema.safeParse({
-        learnerId: "bad",
         roadmapId: "bad",
         activityId: "",
         executionDate: "bad",
@@ -199,6 +225,40 @@ describe("submission validation", () => {
     ).toBe(true);
     expect(
       teamProjectSchema.safeParse({ title: "A", description: "", objectives: "" }).success,
+    ).toBe(false);
+  });
+
+  it("validates activity rescheduling", () => {
+    expect(
+      rescheduleSchema.safeParse({
+        activityId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        scheduledDate: "2026-12-03",
+        reason: "Needed more time after work.",
+      }).success,
+    ).toBe(true);
+    expect(
+      rescheduleSchema.safeParse({
+        activityId: "bad",
+        scheduledDate: "bad",
+        reason: "x",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates review recommendation actions", () => {
+    expect(
+      recommendationActionSchema.safeParse({
+        recommendationId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        status: "converted",
+        scheduledDate: "2026-12-03",
+      }).success,
+    ).toBe(true);
+    expect(
+      recommendationActionSchema.safeParse({
+        recommendationId: "bad",
+        status: "deleted",
+        scheduledDate: "",
+      }).success,
     ).toBe(false);
   });
 });

@@ -13,6 +13,12 @@ export function SiteHeader() {
         </Link>
         <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-1">
           <Link
+            href="/today"
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Today
+          </Link>
+          <Link
             href="/learn"
             className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >

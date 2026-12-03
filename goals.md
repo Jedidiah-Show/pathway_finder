@@ -1,363 +1,484 @@
 # goals.md
 
-# PATHFINDER 2.0
-## Career Roadmapping & Execution
+# PATHFINDER 2.1
+## Daily Driver & Review Engine
 
-**Product:** Pathfinder — Technology Career Pathway Discovery, Roadmapping and Accountability Platform
+**Product:** Pathfinder — Technology Career Pathway Discovery, Roadmapping, Execution and Accountability Platform
 
-**Release:** 2.0
+**Release:** 2.1
 
-**Programme:** Engineering Workation 2026/2027
-
-**Release Date:** December 1, 2026
+**Release objective:** Make Pathfinder an active daily career-development companion that plans, guides, tracks, reviews and improves each user's progress.
 
 ---
 
 ## 1. Ultimate Goal
 
-Evolve Pathfinder from a technology career assessment application into an intelligent, personalized career roadmapping, execution, accountability and professional development platform.
+Evolve Pathfinder into a personalized career-development companion that helps individuals move from career discovery to demonstrable professional competence.
 
-Pathfinder must help individuals:
+Pathfinder must do more than generate a roadmap or record completed tasks.
 
-1. Discover technology career pathways that align with their interests and circumstances.
-2. Make informed decisions about the career direction they want to pursue.
-3. Understand the knowledge, competencies and practical experience required to succeed in their selected pathway.
-4. Receive personalized daily, weekly and monthly execution roadmaps.
-5. Stay accountable to their learning and project-building objectives.
-6. Document their progress and demonstrate what they have accomplished.
-7. Receive regular evaluations, constructive feedback and mentorship.
-8. Collaborate with peers on practical engineering projects.
-9. Build a verifiable record of professional growth and career readiness.
+It must actively help each user:
 
-The ultimate objective is not merely to tell someone what to learn. It is to help them consistently execute the activities required to become competent in their chosen technology career.
+1. Understand their selected career pathway and destination.
+2. Understand the competencies required to succeed in that pathway.
+3. Know what to work on today, this week and this month.
+4. Know which practical project or deliverable each activity contributes to.
+5. Execute planned activities and record evidence.
+6. Review the quality and completeness of their work.
+7. Identify gaps, blockers and areas requiring improvement.
+8. Receive clear recommendations for their next actions.
+9. Stay accountable through timely notifications.
+10. Benefit from mentorship and peer collaboration.
 
-Pathfinder should eventually support different programme durations, career stages, experience levels and professional development objectives.
+The platform should function as a daily driver and reviewer of professional development.
 
-The initial implementation will serve the eight-week Engineering Workation beginning December 1, 2026.
+It is not a Learning Management System.
 
-## 2. Product Identity and Scope
+## 2. Product Boundary: Pathfinder vs Ruach
 
-Pathfinder is a career direction and execution platform, NOT a Learning Management System.
+### Pathfinder
 
-Its responsibility is to determine:
+Pathfinder owns:
 
-- Where an individual wants to go.
-- What they need to know and be able to do.
-- What they should work on today, this week and this month.
-- What they should build and demonstrate.
-- Whether they are making meaningful progress.
-- What needs to change when they fall behind or progress faster than expected.
-- How they can benefit from mentorship and collaboration.
-
-Pathfinder should coordinate and monitor development, not become the primary destination for delivering technical courses.
-
-### Relationship with Ruach LMS
-
-Ruach LMS and Pathfinder are separate products with complementary responsibilities.
-
-**Pathfinder owns:**
-- Career discovery.
-- Pathway recommendations.
-- Career intelligence.
-- Personalized roadmaps.
-- Execution planning.
-- Progress monitoring.
-- Reviews and evaluations.
+- Career assessment and pathway selection.
+- Career and competency roadmaps.
+- Daily, weekly and monthly execution planning.
+- Individual and collaborative project planning.
+- Capstone planning and tracking.
+- Progress and evidence tracking.
+- Daily, weekly and monthly reviews.
+- AI-assisted execution guidance and review.
 - Mentorship and accountability.
 - Peer collaboration.
-- Project outcome records.
+- Notifications and reminders.
+- Professional progress and competency records.
 
-**Ruach LMS owns:**
-- Structured learning content.
-- Courses and learning modules.
-- AI-assisted tutoring.
+### Ruach LMS
+
+Ruach owns:
+
+- Structured courses and learning modules.
+- Learning content delivery.
+- AI tutoring and guided instruction.
 - Technical practice environments.
-- Learning exercises and assessments.
-- Guided technical learning.
-- Learning progression.
+- Structured technical assessments.
+- Guided learning experiences.
 
-Pathfinder may reference external learning resources or integrate with Ruach LMS in the future. However, it must not duplicate Ruach's core learning-management functionality.
+Pathfinder may reference Ruach learning resources or integrate with Ruach later. It must not recreate Ruach's core LMS functionality.
 
-## 3. Core Product Principles
+## 3. Core Product Experience
 
-1. **Individual direction:** Recommendations must consider individual interests, experience, goals and circumstances.
-2. **Learner autonomy:** Assessment recommendations guide decisions; users retain control over their selected pathways.
-3. **Actionable roadmaps:** Every recommendation must translate into concrete activities and expected outcomes.
-4. **Execution over passive consumption:** Learners must practise, build and demonstrate their abilities.
-5. **Evidence-based progress:** Completion claims should be supported by appropriate evidence wherever possible.
-6. **Continuous evaluation:** Reviews should identify genuine progress, weaknesses and necessary adjustments.
-7. **Adaptive planning:** Roadmaps should respond to individual progress and changing circumstances.
-8. **Human accountability:** Mentors and peers should contribute meaningfully to professional development.
-9. **Collaboration:** Engineering development should include teamwork, peer learning and practical project experience.
-10. **Long-term sustainability:** The platform must support future cohorts and individual users beyond the initial workation.
+The central user experience must be the **Today dashboard**.
 
-## 4. Primary Product Goals
+When a user opens Pathfinder, they should immediately understand:
 
-### Goal A — Career Discovery and Pathway Selection
+- Today's priorities.
+- Activities to complete.
+- Expected time commitment.
+- What to learn, practise, build and demonstrate.
+- The project each activity advances.
+- Upcoming deadlines.
+- Outstanding reviews.
+- Mentor feedback.
+- Notifications and reminders.
+- The next recommended action.
 
-Preserve and improve the existing career assessment.
+The application should reduce decision fatigue. Users should not have to repeatedly inspect a large roadmap to determine what to do next.
 
-- Retain the existing 10-question assessment and 13 technology pathways.
-- Preserve historical assessment results.
-- Present pathway recommendations with understandable explanations.
-- Distinguish interest alignment from technical competence.
-- Allow users to compare recommended pathways.
-- Allow users to select and confirm their preferred pathway.
-- Support pathway changes with recorded reasons and history.
-- Provide useful pathway descriptions, expected competencies and possible career directions.
-- Improve scoring fairness through a properly versioned scoring model.
+## 4. Goal A — Reliable Career Roadmaps
 
-### Goal B — Career Intelligence and Roadmap Generation
+Create clear, actionable and pathway-specific roadmaps.
 
-Introduce a roadmap engine that translates a selected career pathway into an actionable development plan.
+Every roadmap must connect:
 
-Each roadmap should identify:
+**Career objective → Required competencies → Monthly outcomes → Weekly objectives and projects → Daily activities → Evidence → Reviews → Capstone.**
 
-- Career objectives.
-- Required technical knowledge.
-- Required practical competencies.
-- Recommended tools and technologies.
-- Learning resources.
-- Practical exercises.
-- Engineering projects.
-- Expected deliverables.
-- Milestones.
-- Competency criteria.
-- Estimated time and effort.
-- Recommended progression sequence.
+Each roadmap must specify:
 
-Roadmaps must account for:
-
+- Career objective.
 - Selected pathway.
-- Current experience level.
-- Existing technical knowledge.
-- Career objectives.
-- Available study time.
-- Programme duration.
-- Identified knowledge gaps.
-
-Support reusable pathway roadmap templates and personalized user-specific roadmaps.
-
-### Goal C — Daily, Weekly and Monthly Execution Planning
-
-Translate roadmaps into practical execution schedules.
-
-Every activity should clearly identify its purpose and expected outcome.
-
-Support five activity categories:
-
-1. **Learn:** Concepts, documentation and knowledge to acquire.
-2. **Practise:** Exercises and technical activities to develop competence.
-3. **Build:** Applications, infrastructure, experiments and engineering projects.
-4. **Demonstrate:** Evidence showing what the individual can accomplish.
-5. **Review:** Reflection, evaluation and corrective action.
-
-Provide:
-
-- Daily objectives.
+- Target competencies.
+- Required technical knowledge.
+- Tools and technologies.
+- Learning resources.
+- Daily activities.
 - Weekly objectives.
-- Monthly milestones.
-- Expected completion dates.
-- Estimated effort.
-- Dependencies.
+- Weekly project deliverables.
+- Monthly projects or major milestones.
+- Capstone project.
+- Dependencies and progression.
+- Estimated time.
 - Completion criteria.
-- Deliverables and evidence requirements.
+- Evidence requirements.
 
-Allow users and authorized mentors to adjust schedules without losing historical records.
+Roadmaps must be reusable through versioned templates and individually adaptable.
 
-### Goal D — Execution Tracking and Accountability
+### 4.1 Daily Activities
 
-Provide a central workspace where individuals can monitor their professional development.
+Daily activities should be specific and achievable.
 
-Track:
+They may include:
 
-- Planned activities.
-- Completed activities.
-- Outstanding activities.
-- Learning and practice records.
-- Projects and deliverables.
-- Evidence submissions.
-- Challenges and blockers.
+- Learning a concept using an external resource.
+- Practising a technical skill.
+- Solving a problem.
+- Building a small feature.
+- Debugging an existing project.
+- Writing documentation.
+- Submitting evidence.
+- Reviewing previous work.
+
+Daily activities must have a clear purpose and connection to a larger objective.
+
+### 4.2 Weekly Objectives and Projects
+
+Every week should produce a meaningful outcome.
+
+A weekly plan must include:
+
+- Weekly objective.
+- Skills or competencies being developed.
+- Daily activities.
+- Practical deliverables.
+- Weekly mini-project or project milestone.
+- Acceptance criteria.
+- Weekly review.
+
+The weekly project must not be an unrelated exercise. It should contribute to the monthly project or capstone wherever appropriate.
+
+### 4.3 Monthly Projects and Milestones
+
+Every month should demonstrate substantial progression.
+
+Monthly outcomes should include:
+
+- Integrated technical competencies.
+- A practical project or significant project milestone.
+- Demonstrable deliverables.
+- A project review.
+- A competency assessment.
+- A roadmap adjustment for the following month.
+
+For an eight-week workation, the roadmap should support two monthly development cycles.
+
+### 4.4 Capstone Project
+
+Every pathway roadmap must define a capstone project.
+
+The capstone must:
+
+- Reflect the selected career pathway.
+- Demonstrate several related competencies.
+- Have a clear problem statement.
+- Have defined objectives and deliverables.
+- Be broken into milestones.
+- Include individual responsibilities where collaborative.
+- Have measurable acceptance criteria.
+- Require evidence and a final demonstration.
+- Receive a structured review.
+
+The capstone should span the programme where appropriate, with weekly and monthly work contributing to its completion.
+
+## 5. Goal B — Personalized Daily Driver
+
+Create an actionable daily workspace.
+
+The daily driver must:
+
+- Display today's scheduled activities.
+- Identify overdue and upcoming work.
+- Show expected effort and priorities.
+- Explain why each activity matters.
+- Connect activities to weekly objectives and projects.
+- Provide relevant resource links.
+- Allow users to start, pause, complete or reschedule activities.
+- Capture execution time and work summaries.
+- Record blockers.
+- Accept evidence submissions.
+- Recommend the next activity.
+
+It should adapt to progress rather than blindly repeating an unchanged schedule.
+
+### Daily Guidance
+
+At the beginning of a work session, the user should be able to see:
+
+- What matters most today.
+- What must be completed.
+- What can be deferred.
+- What project is being advanced.
+- What evidence is expected.
+
+At the end of the day, Pathfinder should prompt the user to record and review their work.
+
+## 6. Goal C — Project Progression
+
+Projects must be first-class components of the roadmap.
+
+Support:
+
+1. Daily micro-builds and practical deliverables.
+2. Weekly mini-projects or project milestones.
+3. Monthly integrated projects.
+4. A final capstone project.
+
+Each project should contain:
+
+- Project title.
+- Problem statement.
+- Description.
+- Objectives.
+- Pathway.
+- Project type.
+- Expected deliverables.
+- Required competencies.
+- Milestones.
+- Tasks.
+- Deadlines.
+- Acceptance criteria.
+- Evidence.
+- Review history.
+- Team members where applicable.
+- Project status.
+
+Support individual and collaborative projects.
+
+The platform must clearly distinguish a task, a project milestone and a complete project.
+
+## 7. Goal D — Daily, Weekly and Monthly Reviewer
+
+Pathfinder must evaluate execution, not merely collect self-reported completion.
+
+### Daily Review
+
+At the end of each day, evaluate:
+
+- Planned versus completed activities.
 - Time invested.
-- Milestone achievements.
-- Feedback and corrective actions.
+- Submitted evidence.
+- Quality criteria met.
+- Challenges and blockers.
+- Learning and practical outcomes.
+- Outstanding work.
+- Recommended next steps.
+
+### Weekly Review
+
+Evaluate:
+
+- Weekly objective completion.
+- Quality of deliverables.
+- Weekly project progress.
+- Evidence completeness.
+- Technical understanding.
+- Problem-solving.
+- Consistency.
+- Outstanding weaknesses.
+- Recommended adjustments.
+
+### Monthly Review
+
+Evaluate:
+
+- Progress against career objectives.
+- Competencies demonstrated.
+- Monthly project outcomes.
+- Project quality.
+- Knowledge gaps.
+- Ability to work independently.
+- Mentor feedback.
+- Next month's priorities.
+
+### Review Output
+
+Each review should produce:
+
+- What was planned.
+- What was completed.
+- What was demonstrated.
+- What was not achieved.
+- What requires improvement.
+- Recommended corrective actions.
+- The next priorities.
+
+### Review Integrity
 
 Distinguish between:
 
-- Planned.
-- In progress.
-- Submitted for review.
-- Completed by learner.
-- Verified by reviewer.
-- Requires improvement.
+- Learner self-reported completion.
+- Evidence submitted.
+- Automated or AI-assisted review.
+- Mentor-verified work.
 
-Do not equate task completion with demonstrated competence.
+AI-generated feedback must be clearly identified as assistance, not formal certification.
 
-### Goal E — Continuous Reviews and Evaluations
+Mentors retain authority over formal human evaluations.
 
-Introduce a structured review system.
+## 8. Goal E — AI-Assisted Career Execution
 
-**Daily reviews**
-- What was planned?
-- What was accomplished?
-- What was learned?
-- What was practised or built?
-- What evidence is available?
-- What difficulties occurred?
-- What should happen next?
+Introduce an optional, provider-independent AI assistance layer.
 
-**Weekly reviews**
-- Objective completion.
-- Quality of practical work.
-- Project progress.
-- Knowledge gaps.
-- Consistency and time management.
-- Challenges requiring intervention.
-- Adjustments to the following week.
+It should help users:
 
-**Monthly reviews**
-- Progress against career objectives.
-- Competencies demonstrated.
-- Project milestones achieved.
-- Strengths and weaknesses.
-- Mentor evaluation.
-- Roadmap adjustments.
-- Next month's priorities.
+- Understand daily objectives.
+- Break difficult activities into smaller steps.
+- Explain why a task matters.
+- Reflect on blockers.
+- Summarize daily and weekly progress.
+- Compare actual execution against planned objectives.
+- Review submitted descriptions and available evidence against defined criteria.
+- Identify knowledge gaps.
+- Recommend corrective activities.
+- Suggest reasonable roadmap adjustments.
 
-Support milestone-based, midpoint and final programme assessments.
+AI assistance must be grounded in the user's actual roadmap, execution records, review history and submitted evidence.
 
-### Goal F — Mentorship and Accountability
+It must not invent completed work or claim to have inspected external repositories, applications or documents it has not actually accessed.
 
-- Allow administrators to assign mentors.
-- Allow mentors to monitor assigned individuals.
-- Support scheduled reviews.
-- Enable feedback on submitted work.
-- Support improvement recommendations.
-- Record mentor observations.
-- Track agreed improvement actions.
-- Allow learners to respond to feedback.
-- Support mentor-learner communication through appropriate asynchronous channels.
+Provide a deterministic and human-reviewed fallback when AI is unavailable.
 
-### Goal G — Peer Collaboration and Engineering Projects
+## 9. Goal F — Notifications and Accountability
 
-Introduce collaboration features that support actual engineering development.
+Introduce a reliable notification system.
 
-- Cohort and pathway communities.
-- Discussions and technical questions.
-- Resource sharing.
-- Peer accountability partnerships.
-- Peer review of submitted work.
-- Team project creation.
-- Project membership and responsibilities.
-- Milestones and deliverables.
-- Shared project progress.
-- Mentor oversight.
+### Required notification events
+
+- Daily plan reminder.
+- Upcoming activity deadline.
+- Overdue activity.
+- End-of-day review reminder.
+- Weekly review reminder.
+- Monthly review reminder.
+- New mentor feedback.
+- Evidence requiring improvement.
+- Improvement action assigned.
+- Project milestone approaching.
+- Project responsibility assigned.
+- New relevant peer or team activity.
+
+### Notification Channels
+
+Initial release:
+
+- In-app notifications.
+- Email notifications.
+
+Future enhancement:
+
+- Browser push notifications.
+
+### Notification Preferences
+
+Users should control:
+
+- Preferred notification channels.
+- Daily reminder time.
+- Timezone.
+- Quiet hours.
+- Weekly review reminder.
+- Monthly review reminder.
+- Notification categories.
+
+Notifications must be useful and controlled. Avoid sending repeated reminders for the same event.
+
+## 10. Goal G — Mentorship and Collaboration
+
+Preserve and improve the existing collaboration foundation.
+
+Mentors should be able to:
+
+- Monitor assigned learners.
+- Review daily and weekly progress.
+- Inspect submitted evidence.
+- Provide structured feedback.
+- Assign improvement actions.
+- Review projects.
+- Monitor capstone progress.
+
+Peers should be able to:
+
+- Share project updates.
+- Collaborate on team projects.
+- Review one another's work.
+- Exchange constructive feedback.
+- Share technical resources.
+- Participate in accountability partnerships.
 
 Support cross-pathway collaboration.
 
-For example, a frontend developer, backend developer and cloud engineer should be able to collaborate on a complete application.
+## 11. Goal H — Progress and Competency Reporting
 
-### Goal H — Portfolio and Competency Records
+Provide a clear record of professional development.
 
-Maintain a record of demonstrated professional growth.
+Track separately:
 
-Include:
+- Planned activity completion.
+- Evidence submission.
+- Evidence review.
+- Project progress.
+- Project acceptance.
+- Competency demonstration.
+- Mentor verification.
 
-- Selected career pathway.
-- Individual roadmap.
-- Completed milestones.
-- Practical exercises.
-- Individual projects.
-- Team projects.
-- Repository links.
-- Deployed application links.
-- Mentor feedback.
-- Peer reviews.
-- Demonstrated competencies.
-- Final programme evaluation.
+Generate:
 
-Support the generation of a professional progress report.
+- Daily activity summaries.
+- Weekly progress reports.
+- Monthly reviews.
+- Project reports.
+- Capstone reports.
+- Portfolio records.
 
-### Goal I — Cohort and Programme Administration
+Do not equate a completed task checklist with professional competence.
 
-Provide administrators with tools to:
+## 12. Goal I — Reliability and Security
 
-- Create cohorts and programmes.
-- Enroll participants.
-- Assign pathways.
-- Assign mentors.
-- Manage roadmap templates.
-- Monitor daily, weekly and monthly execution.
-- Identify individuals falling behind.
-- Monitor project progress.
-- Conduct programme reviews.
-- Export progress reports.
+- Preserve existing assessment records and result tokens.
+- Preserve existing roadmap snapshots.
+- Retain Next.js and Supabase architecture.
+- Enforce authenticated ownership on every learner operation.
+- Never trust learner IDs supplied by forms.
+- Protect mentor and administrator permissions.
+- Enforce RLS.
+- Validate all server actions and API inputs.
+- Use ordered additive migrations.
+- Implement notification delivery logs and retry handling.
+- Avoid duplicate notifications.
+- Protect private evidence.
+- Add integration and authorization tests.
+- Maintain an accurate progress and release status document.
 
-### Goal J — Security, Reliability and Maintainability
+## 13. Explicit Non-Goals
 
-- Preserve the existing assessment application.
-- Retain the current Next.js and Supabase architecture.
-- Implement secure authentication and authorization.
-- Enforce appropriate Supabase RLS policies.
-- Protect personal records and private evidence.
-- Maintain historical activity and review records.
-- Validate server-side inputs.
-- Implement appropriate rate limiting.
-- Use database transactions where required.
-- Test critical workflows.
-- Avoid unnecessary infrastructure and paid services.
+Pathfinder must not become an LMS.
 
-## 5. Eight-Week Engineering Workation Objectives
+Do not build:
 
-The initial programme should produce tangible outcomes.
-
-By the end of eight weeks, each participant should have:
-
-1. A confirmed technology career pathway.
-2. A personalized eight-week roadmap.
-3. Daily and weekly execution records.
-4. Documented practical learning activities.
-5. Completed technical exercises.
-6. At least one substantial individual or collaborative project.
-7. Evidence of practical work.
-8. Daily and weekly reflections.
-9. A midpoint evaluation.
-10. A final competency and progress review.
-11. Mentor and peer feedback.
-12. A portfolio of demonstrated work.
-
-## 6. Explicit Non-Goals
-
-Pathfinder must not become another Ruach LMS.
-
-Do not implement:
-
-- Full course management.
-- Extensive course content hosting.
-- A comprehensive video learning platform.
-- A full AI tutoring system.
-- An elaborate examination engine.
-- A complete coding practice environment.
-- A duplicate project-learning environment.
-- Complex gamification.
+- Course hosting.
+- Video course management.
+- Full course authoring.
+- An AI tutoring platform.
+- A coding practice environment.
+- A comprehensive examination system.
+- A duplicate Ruach LMS.
 - Real-time video conferencing.
-- A full commercial LMS.
+- Complex social-network functionality.
 
-Pathfinder may integrate with or link to tools that provide these capabilities.
+## 14. Success Criteria
 
-## 7. Success Criteria
+Pathfinder 2.1 succeeds when:
 
-Pathfinder 2.0 succeeds when:
+1. Each user has a clear, pathway-specific roadmap.
+2. Daily activities are genuinely scheduled by date.
+3. Weekly objectives and projects are clearly defined.
+4. Monthly projects and outcomes are visible.
+5. A capstone is connected to the entire roadmap.
+6. The daily dashboard tells users what to do next.
+7. Users can record work and submit evidence.
+8. Reviews compare planned work against actual outcomes.
+9. The platform provides actionable improvement recommendations.
+10. Mentors can inspect and evaluate work.
+11. Notifications remind users at appropriate times.
+12. Historical progress and review records remain reliable.
 
-- Existing career assessment functionality remains operational.
-- Users can select and confirm their pathways.
-- Users receive personalized career roadmaps.
-- Roadmaps translate into daily, weekly and monthly activities.
-- Users can record their execution and submit evidence.
-- Reviews evaluate both completion and quality.
-- Mentors can monitor and guide assigned individuals.
-- Peers can collaborate on practical projects.
-- Administrators can monitor programme performance.
-- Individuals can demonstrate measurable progress towards their career objectives.
-
-**The measure of success is not how many people complete the assessment. It is how many people make demonstrable progress towards becoming competent professionals.**
+**The central success measure is whether Pathfinder helps someone consistently execute, demonstrate and improve their professional capabilities.**

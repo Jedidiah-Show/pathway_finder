@@ -1,373 +1,416 @@
 # milestones.md
 
-# PATHFINDER 2.0
-## Career Roadmapping & Execution
+# PATHFINDER 2.1
+## Daily Driver & Review Engine
 
 ## Delivery Strategy
 
-The Engineering Workation begins December 1, 2026.
+This release prioritizes the actual daily user experience.
 
-Development must prioritize the capabilities required to get participants started immediately.
+The current codebase already contains useful foundations for authentication, roadmaps, execution logs, journals, reviews, mentorship, collaboration and portfolios.
 
-The initial MVP must establish the complete journey from career assessment to pathway selection, personalized roadmap, daily execution and progress review.
-
-Advanced collaboration and portfolio capabilities should follow without delaying the core execution experience.
+The goal is to make these features work as one connected system, not to rebuild them.
 
 ---
 
-## Milestone 0 — Repository Audit and Existing Application Stabilization
+## Milestone 0 — Current-State Reconciliation and Security
 
 **Priority:** Critical
 
 ### Objectives
 
-- Inspect the current repository.
-- Understand the existing Next.js and Supabase architecture.
-- Inspect the assessment, scoring engine, results and administrator dashboard.
-- Review database schema and RLS.
-- Identify existing production workflows.
-- Preserve current functionality.
-- Review existing tests and deployment processes.
+- Reconcile the existing source code against `progress.md`.
+- Remove outdated and contradictory implementation claims.
+- Verify all five existing ordered migrations.
+- Identify implemented, incomplete and unverified features.
+- Review every server action that uses the Supabase administrative client.
+- Verify learner ownership, mentor permissions and administrator permissions.
+- Preserve existing production records.
 
 ### Deliverables
 
-- Architecture report.
-- Feature inventory.
-- Database relationship diagram.
-- Security assessment.
-- Migration strategy.
-- Existing assessment preservation strategy.
-- Updated implementation sequence.
+- Accurate architecture and feature inventory.
+- Updated `progress.md`.
+- Security findings and remediation list.
+- Database migration verification report.
+- Existing test baseline.
+- Prioritized implementation tasks.
 
 ### Acceptance Criteria
 
-- Existing assessment and results remain functional.
-- Existing data is protected.
-- No destructive migrations are introduced.
-- The current application architecture is retained unless a specific problem justifies a change.
+- No contradictory status statements remain.
+- Learner operations derive identity from the authenticated session.
+- Form-supplied learner IDs are never treated as authorization.
+- Mentor operations verify active assignments.
+- Existing assessment and roadmap records remain intact.
+- No destructive migration is introduced.
 
 ---
 
-## Milestone 1 — User Identity, Cohorts and Pathway Confirmation
+## Milestone 1 — Roadmap Structure and Project Intelligence
 
-**Priority:** Critical
-
-### Objectives
-
-Establish individual identities and programme membership.
-
-### Features
-
-- Supabase Auth integration.
-- User profiles.
-- Learner, mentor and administrator roles.
-- Cohort creation and management.
-- Participant enrollment.
-- Assessment result claiming.
-- Pathway recommendation review.
-- Pathway confirmation and assignment.
-- Pathway change history.
-
-### Acceptance Criteria
-
-- Participants can securely access their workspaces.
-- Administrators can manage the workation cohort.
-- Existing anonymous assessment submissions remain available.
-- Assessment results can be linked to accounts through a secure claim process.
-- Learners can confirm their preferred pathways.
-- Learners cannot access unauthorized personal information.
-
----
-
-## Milestone 2 — Personalized Career Roadmap Engine
-
-**Priority:** Critical
+<badge color="success">Highest product priority</badge>
 
 ### Objectives
 
-Translate selected pathways into actionable development roadmaps.
+Turn existing roadmap generation into a meaningful career execution plan.
 
 ### Features
 
-- Reusable pathway roadmap templates.
-- Experience-level differentiation.
-- Career objectives.
-- Required competencies.
-- Technical topics and tools.
-- Learning resources and external references.
-- Practical exercises.
-- Engineering projects.
-- Expected deliverables.
-- Success criteria.
-- Time estimates.
-- Milestone definitions.
-- Personalized roadmap assignment.
-- Individual roadmap adjustments.
-
-### Acceptance Criteria
-
-- Each learner can receive a pathway-specific roadmap.
-- Roadmaps account for individual experience and available time.
-- Templates can be reused without forcing identical plans on everyone.
-- Individual changes do not modify the source template.
-- Each roadmap clearly explains what the learner should accomplish.
-
----
-
-## Milestone 3 — Daily, Weekly and Monthly Execution Planner
-
-**Priority:** Critical
-
-### Objectives
-
-Convert career roadmaps into manageable execution activities.
-
-### Features
-
-- Daily activities.
+- Versioned roadmap templates.
+- Actual template milestone and activity authoring.
+- Pathway-specific competency mapping.
+- Daily activity definitions.
 - Weekly objectives.
-- Monthly milestones.
-- Activity categories: Learn, Practise, Build, Demonstrate and Review.
-- Estimated time.
-- Deadlines.
-- Dependencies.
-- Completion criteria.
-- Deliverables.
-- Activity status.
-- Schedule adjustments.
+- Weekly mini-projects and deliverables.
+- Monthly projects and milestones.
+- Capstone project definitions.
+- Dependencies and progression rules.
+- Expected effort.
+- Acceptance criteria.
+- Evidence requirements.
+- Individual roadmap snapshots.
 
 ### Acceptance Criteria
 
-- Learners know what to work on each day.
-- Activities are connected to weekly and monthly objectives.
-- Activities contribute to defined career competencies.
-- Learners can update their execution status.
-- Missed activities can be rescheduled without losing history.
-- Progress calculations reflect actual records.
+- Roadmap assignment uses the actual published template contents.
+- Templates are not merely metadata records.
+- Every roadmap has daily, weekly and monthly structure.
+- Every roadmap has an explicit capstone.
+- Weekly deliverables connect to monthly outcomes.
+- Monthly outcomes contribute to the capstone where appropriate.
+- Individual changes do not modify the source template.
+- Existing roadmap snapshots remain readable.
 
 ---
 
-## Milestone 4 — Progress Tracking and Evidence
-
-**Priority:** Critical
+## Milestone 2 — Real Daily Scheduling and Daily Driver
 
 ### Objectives
 
-Create a reliable record of individual execution and achievements.
+Turn the roadmap into a dated and actionable daily execution plan.
 
 ### Features
 
-- Learner dashboard.
-- Daily execution history.
-- Weekly progress summaries.
-- Monthly progress summaries.
-- Learning journal.
-- Activity completion records.
-- Assignment and project evidence.
-- GitHub repository links.
-- Deployed application links.
-- Blockers and challenges.
-- Milestone tracking.
+- Calendar-aware daily scheduling.
+- Daily activity priorities.
+- Estimated effort.
+- Activity dependencies.
+- Due dates.
+- Rescheduling.
+- Today's priorities.
+- Overdue activities.
+- Upcoming activities.
+- Next recommended action.
+- Project context for each activity.
+- Execution time tracking.
+- Blocker reporting.
+- Daily work summary.
+- Evidence submission.
 
 ### Acceptance Criteria
 
-- Learners can record daily progress.
-- Evidence is associated with relevant activities and projects.
-- Historical records remain available.
-- Self-reported completion is distinguishable from verified completion.
-- Learners can see their progress against the original roadmap.
+- Activities have actual dates.
+- Activities fit the user's declared available time.
+- Activities connect to weekly objectives and projects.
+- Rescheduling does not erase history.
+- The Today dashboard shows the correct work for the user's local date.
+- Users can quickly record work without navigating multiple unrelated forms.
+- The dashboard identifies overdue and blocked activities.
 
 ---
 
-## Milestone 5 — Reviews and Performance Evaluation
-
-**Priority:** High
+## Milestone 3 — Project Progression and Capstone Tracking
 
 ### Objectives
 
-Establish continuous evaluation and corrective feedback.
+Connect daily execution to meaningful project outcomes.
 
 ### Features
 
-- Daily reflection.
-- Weekly review.
-- Monthly assessment.
-- Midpoint evaluation.
-- Final programme review.
-- Competency-based evaluation.
-- Mentor feedback.
-- Corrective actions.
-- Roadmap adjustments.
-- Review history.
-
-### Acceptance Criteria
-
-- Learners can complete structured reviews.
-- Mentors can review authorized individuals.
-- Reviews reference actual work and evidence.
-- Feedback generates actionable improvement recommendations.
-- Roadmaps can be adjusted based on review outcomes.
-- Historical evaluations are preserved.
-
----
-
-## Milestone 6 — Mentorship and Peer Accountability
-
-**Priority:** High
-
-### Objectives
-
-Enable guided professional development.
-
-### Features
-
-- Mentor assignment.
-- Mentor dashboard.
-- Learner progress overview.
-- Scheduled review records.
-- Mentor feedback.
-- Accountability partnerships.
-- Improvement action tracking.
-- Mentor observations.
-
-### Acceptance Criteria
-
-- Mentors can access their assigned learners.
-- Learners can view and respond to feedback.
-- Mentor activities are recorded.
-- Accountability actions can be monitored.
-- Access is restricted to authorized relationships.
-
----
-
-## Milestone 7 — Peer Collaboration and Team Projects
-
-**Priority:** High
-
-### Objectives
-
-Support collaborative engineering experiences.
-
-### Features
-
-- Cohort announcements.
-- Pathway discussions.
-- Technical question threads.
-- Resource sharing.
-- Peer feedback.
-- Team project creation.
-- Team membership.
-- Responsibility assignments.
+- Individual projects.
+- Weekly mini-projects.
+- Monthly integrated projects.
+- Capstone projects.
 - Project milestones.
-- Shared evidence and deliverables.
-- Mentor project oversight.
+- Project deliverables.
+- Project evidence.
+- Project acceptance criteria.
+- Project progress summaries.
+- Team project relationships.
+- Individual responsibilities.
+- Project review records.
 
 ### Acceptance Criteria
 
-- Learners can participate in their authorized communities.
-- Team members have clearly defined responsibilities.
-- Project progress is visible to authorized participants.
-- Peer feedback can be recorded.
-- Cross-pathway collaboration is supported.
+- Daily activities contribute to a defined project or competency objective.
+- Weekly project deliverables can be reviewed.
+- Monthly projects have clear acceptance criteria.
+- Capstone milestones are visible throughout the programme.
+- Individual and team projects are distinguishable.
+- Project progress is based on milestone and deliverable records.
 
 ---
 
-## Milestone 8 — Portfolio, Reporting and Administration
-
-**Priority:** High
+## Milestone 4 — Daily, Weekly and Monthly Review Engine
 
 ### Objectives
 
-Give learners a record of their development and administrators visibility into programme outcomes.
+Make Pathfinder evaluate work and recommend what should happen next.
 
 ### Features
 
-- Competency records.
-- Individual project portfolios.
-- Team project portfolios.
-- Learner progress reports.
-- Cohort performance summaries.
+**Daily review**
+- Planned versus completed activities.
+- Work summaries.
+- Evidence.
+- Blockers.
+- Reflection.
+- Next-day recommendations.
+
+**Weekly review**
+- Weekly objective completion.
+- Project deliverables.
+- Evidence quality.
+- Technical understanding.
+- Improvement areas.
+- Next-week adjustments.
+
+**Monthly review**
+- Competency progression.
+- Monthly project evaluation.
+- Career objective alignment.
+- Mentor feedback.
+- Next-month roadmap adjustments.
+
+**Review outputs**
+- Achievements.
+- Missed objectives.
+- Evidence gaps.
+- Improvement actions.
+- Recommended activities.
+
+### Acceptance Criteria
+
+- Reviews are generated from actual execution records.
+- Review periods are explicit.
+- Users cannot mark unsubmitted work as verified.
+- AI feedback, if enabled, is clearly distinguished from human evaluation.
+- Reviews preserve their history.
+- Review recommendations can become actionable roadmap activities.
+
+---
+
+## Milestone 5 — AI-Assisted Daily Driver and Reviewer
+
+### Objectives
+
+Introduce contextual assistance without creating another tutoring platform.
+
+### Features
+
+- Daily task explanation.
+- Activity breakdown.
+- Blocker reflection.
+- Daily summary.
+- Weekly performance synthesis.
+- Evidence-based feedback assistance.
+- Skill-gap identification.
+- Suggested corrective actions.
+- Roadmap adjustment suggestions.
+
+### Acceptance Criteria
+
+- AI uses the learner's actual roadmap and execution context.
+- AI does not invent progress or evidence.
+- AI does not claim to have inspected inaccessible external work.
+- AI feedback references defined acceptance criteria.
+- Users can understand why recommendations are made.
+- Manual review remains available when AI is unavailable.
+- Formal mentor evaluation remains separate.
+
+---
+
+## Milestone 6 — Notification and Reminder System
+
+### Objectives
+
+Keep users informed and accountable without requiring them to constantly check Pathfinder.
+
+### Features
+
+- In-app notification centre.
+- Daily plan reminders.
+- Activity deadline reminders.
+- Overdue activity reminders.
+- End-of-day review reminders.
+- Weekly review reminders.
+- Monthly review reminders.
+- Mentor feedback notifications.
+- Improvement action notifications.
+- Project milestone reminders.
+- Notification preferences.
+- Timezone support.
+- Quiet hours.
+- Notification delivery logs.
+- Duplicate prevention.
+- Retry handling.
+
+### Acceptance Criteria
+
+- Notifications are created from actual user events and schedules.
+- In-app notifications are persisted.
+- Users can mark notifications read.
+- Reminder schedules respect user timezone and preferences.
+- Repeated scheduler runs do not create duplicate notifications.
+- Failed email deliveries can be retried safely.
+- Notifications do not expose private learner information.
+- Notification processing is protected from unauthorized invocation.
+
+---
+
+## Milestone 7 — Mentor and Peer Review Improvements
+
+### Objectives
+
+Strengthen human accountability and collaboration.
+
+### Features
+
+- Mentor review queue.
+- Assigned learner progress.
+- Evidence review.
+- Project review.
+- Capstone review.
+- Structured feedback.
+- Improvement actions.
+- Peer review.
+- Team project feedback.
+- Review notifications.
+
+### Acceptance Criteria
+
+- Mentors see actual activity and project progress.
+- Mentors can only review authorized learners.
+- Peer review respects project membership.
+- Feedback is associated with the relevant activity or project.
+- Review history is preserved.
+- Learners receive notifications when feedback is available.
+
+---
+
+## Milestone 8 — Integrated Dashboard and Reporting
+
+### Objectives
+
+Make the platform's current state immediately understandable.
+
+### Learner Dashboard
+
+- Today's priorities.
+- Weekly objectives.
+- Monthly outcomes.
+- Active projects.
+- Capstone progress.
+- Upcoming deadlines.
+- Outstanding reviews.
+- Notifications.
+- Recent feedback.
+- Next recommended action.
+
+### Mentor Dashboard
+
+- Assigned learners.
+- Learners falling behind.
+- Pending reviews.
+- Evidence awaiting review.
+- Project milestones.
+- Capstone progress.
+- Improvement actions.
+
+### Administrator Dashboard
+
+- Cohort activity.
 - Pathway distribution.
-- Mentor activity summaries.
+- Roadmap assignment.
+- Daily and weekly engagement.
+- Project progress.
+- Review completion.
+- Notification delivery health.
 - Learners requiring intervention.
-- Search and filtering.
-- Pagination.
-- CSV exports.
-- Administrative audit history.
 
 ### Acceptance Criteria
 
-- Learners can present evidence of their development.
-- Administrators can monitor cohort execution.
-- Reports use persisted data.
-- Competency claims are supported by evidence or reviewer evaluation.
-- Dashboard performance remains acceptable.
+- Dashboard metrics use persisted records.
+- No arbitrary progress percentages.
+- Users see only authorized information.
+- Queries are paginated and efficient.
 
 ---
 
-## Milestone 9 — Quality Assurance and Release
+## Milestone 9 — Quality Assurance and Production Release
 
-**Priority:** Critical
+### Required Verification
 
-### Verification
-
-- Existing assessment regression tests.
-- Authentication tests.
-- Authorization and RLS tests.
-- Pathway assignment tests.
-- Roadmap generation and assignment tests.
-- Daily and weekly scheduling tests.
-- Progress calculation tests.
-- Evidence submission tests.
-- Review workflow tests.
-- Mentor permission tests.
-- Collaboration tests.
-- Mobile and desktop testing.
-- Database migration verification.
-- TypeScript verification.
+- Assessment regression.
+- Roadmap template authoring and assignment.
+- Daily scheduling.
+- Weekly and monthly scheduling.
+- Project progression.
+- Capstone tracking.
+- Execution history.
+- Review calculations.
+- AI fallback behavior.
+- Notification idempotency.
+- Notification preferences.
+- Email retry behavior.
+- Learner authorization.
+- Mentor authorization.
+- Administrator authorization.
+- RLS.
+- Mobile and desktop usability.
+- Migration verification.
+- TypeScript checks.
+- Unit and integration tests.
 - Production build.
-- Deployment smoke tests.
+- Authenticated production smoke tests.
 
 ### Acceptance Criteria
 
-- The original assessment remains operational.
-- The complete learner execution journey works.
-- Daily, weekly and monthly progress is reliable.
-- Reviews and feedback work.
-- Mentor permissions are correct.
-- Collaboration is functional.
-- No critical security or data-integrity issues remain.
+The release is complete only when the daily driver, roadmap, projects, reviews and notifications operate together in a verified user journey.
 
 ---
 
-## Recommended Immediate Delivery Sequence
+## Recommended Execution Order
 
-| Priority | Milestone | Reason |
+| Order | Milestone | Priority |
 |---|---|---|
-| 1 | Repository baseline | Protect existing functionality |
-| 2 | User identity and pathway confirmation | Establish learner workspaces |
-| 3 | Personalized roadmaps | Give participants direction |
-| 4 | Daily/weekly execution | Make the roadmap actionable |
-| 5 | Progress and evidence | Track actual work |
-| 6 | Reviews | Establish accountability |
-| 7 | Mentorship | Support individual development |
-| 8 | Collaboration | Enable team development |
-| 9 | Portfolio and administration | Demonstrate outcomes |
+| 1 | State reconciliation and security | Critical |
+| 2 | Roadmap structure and project intelligence | Critical |
+| 3 | Daily scheduling and daily driver | Critical |
+| 4 | Project and capstone tracking | Critical |
+| 5 | Review engine | Critical |
+| 6 | Notifications | Critical |
+| 7 | AI-assisted review | High |
+| 8 | Mentor and peer review | High |
+| 9 | Dashboard and reporting | High |
+| 10 | Release verification | Critical |
 
 ## Delivery Rule
 
-The immediate MVP is Milestones 1–4, with a minimal daily/weekly self-review capability introduced alongside them.
+Implement one coherent milestone at a time.
 
-Do not delay participant onboarding while implementing advanced discussion, team management or portfolio functionality.
+Do not report a milestone as complete because code has been generated.
 
-Each milestone must include:
+Every milestone must include:
 
-- Implementation summary.
 - Files modified.
 - Database migrations.
 - Tests added.
+- Tests executed.
 - Verification results.
 - Known limitations.
-- Outstanding risks.
+- Security implications.
+- Remaining tasks.
 
-A milestone is complete only after its acceptance criteria have been verified.
+The immediate MVP is Milestones 0–6. Advanced AI-assisted review and expanded collaboration can be completed incrementally, but the roadmap, daily execution, basic reviews and notifications must work together.
