@@ -96,7 +96,7 @@ milestone order:
    with duplicate prevention (app + migration 0013) and recommendation conversion
    exist; mentor-verified review synthesis, review-period UI completeness and live
    verification remain incomplete.
-2. Notifications (Milestone 6 / Phase 5): notification core implemented (migration `0014` pending); see Phase 5 section.
+2. Notifications (Milestone 6 / Phase 5): notification core implemented (migration `0014` applied); see Phase 5 section.
 3. AI-assisted daily driver and reviewer (Milestone 5 / Phase 6): provider-
    independent AI layer with deterministic human-reviewed fallback implemented;
    no live AI provider configured; see Phase 6 section.
@@ -299,7 +299,7 @@ scheduled reviews were not re-verified against the live project.
 
 ## Phase 5 notifications and accountability (Milestone 6)
 
-**Implemented; migration `0014` pending owner application:**
+**Implemented; migration `0014` confirmed applied by owner:**
 
 - `0014_phase5_notifications.sql` — `notifications`, `notification_preferences`,
   `notification_deliveries`; RLS (owned reads; users may only flip `read_at`
@@ -345,6 +345,15 @@ RLS; actual email delivery (no provider configured); event hooks for
 `project_update_received`, `daily_plan_available` are defined + supported but
 not yet emitted at every source; weekly/monthly review due does not yet check
 whether the review already exists. Migration `0014` is confirmed applied.
+
+## Deployment
+
+Committed and pushed `main`; production deploy to `https://pathwayfinder.vercel.app`.
+Vercel Cron `/api/cron/notifications` daily (`0 0 * * *`, Hobby limit; Pro can
+run more frequently); `CRON_SECRET` + `NEXT_PUBLIC_APP_URL` set on Vercel;
+unauthorized invocation returns 401 (verified). `AI_*`/`EMAIL_*` provider vars
+not set (deterministic fallback / noop email). Supabase env pre-existing.
+Migration 0013 + 0014 applied by owner; applied migrations not re-verified live.
 Browser push deferred per plan.
 
 ## Phase 6 AI-assisted daily driver and reviewer (Milestone 5)
