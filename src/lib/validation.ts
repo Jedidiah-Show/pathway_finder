@@ -175,6 +175,16 @@ export const recommendationActionSchema = z.object({
   scheduledDate: z.string().date().optional().or(z.literal("")),
 });
 
+export const projectEvidenceSchema = z.object({
+  roadmapId: z.string().uuid(),
+  projectType: z.enum(["weekly", "monthly", "capstone", "team"]),
+  projectId: z.string().uuid(),
+  evidenceType: z.enum(["github_repository", "deployed_application", "document", "screenshot", "other"]),
+  title: z.string().trim().min(3).max(150),
+  description: z.string().trim().max(2000),
+  externalUrl: z.string().trim().url().optional().or(z.literal("")),
+});
+
 export const registrationSchema = z.object({
   fullName: z
     .string()

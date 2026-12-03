@@ -186,3 +186,16 @@ programme start, duration and availability are known.
 **Not yet verified:**
 - Live schema behavior for JSON dependency arrays.
 - Cross-roadmap and cyclic dependency edge cases.
+
+## Phase 3 project progression
+
+**Implemented, migration not yet applied:**
+- `0010_phase3_project_evidence.sql` adds project evidence and project review records.
+- Learners can submit evidence against weekly, monthly or capstone projects.
+- Assigned mentors/admins can review and verify project status.
+- Mentor dashboard displays project review controls.
+
+**Not yet verified:**
+- Migration 0010 live application.
+- Project evidence RLS and storage policy integration.
+- Capstone milestone review and evidence completeness.

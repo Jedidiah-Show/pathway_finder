@@ -32,6 +32,7 @@ import {
   getLearnerProjectRecords,
   getLearnerTodayActivities,
   getReviewRecommendations,
+  submitProjectEvidence,
   updateReviewRecommendation,
   rescheduleLearnerActivity,
 } from "@/lib/supabase/admin";
@@ -44,6 +45,7 @@ import { PATHWAYS, type PathwayId } from "@/lib/assessment/pathways";
 import { pathwaySelectionSchema } from "@/lib/validation";
 import { dailyExecutionSchema } from "@/lib/validation";
 import { rescheduleSchema } from "@/lib/validation";
+import { projectEvidenceSchema } from "@/lib/validation";
 import { assertOwnedLearner } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
@@ -235,6 +237,37 @@ async function submitReview(formData: FormData) {
     blockers,
     actionItems,
     overallFeedback,
+  });
+  redirect("/learn");
+}
+
+async function submitProjectEvidenceAction(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const learner = await requireLearnerOwner(user.id, user.email ?? null);
+  const parsed = projectEvidenceSchema.safeParse({
+    roadmapId: formData.get("roadmapId"),
+    projectType: formData.get("projectType"),
+    projectId: formData.get("projectId"),
+    evidenceType: formData.get("evidenceType"),
+    title: formData.get("title"),
+    description: formData.get("description") ?? "",
+    externalUrl: formData.get("externalUrl") ?? "",
+  });
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid project evidence.");
+  await submitProjectEvidence({
+    authUserId: user.id,
+    learnerId: learner.id,
+    roadmapId: parsed.data.roadmapId,
+    projectType: parsed.data.projectType,
+    projectId: parsed.data.projectId,
+    evidenceType: parsed.data.evidenceType,
+    title: parsed.data.title,
+    description: parsed.data.description,
+    externalUrl: parsed.data.externalUrl || null,
+    storagePath: null,
   });
   redirect("/learn");
 }
@@ -504,19 +537,56 @@ export default async function LearnPage() {
                   </form>
                 ) : null}
                 {projectRecords ? (
-                  <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
-                    <span className="rounded-md border border-white/10 px-2 py-1">
-                      {projectRecords.monthly.length} monthly project
-                      {projectRecords.monthly.length === 1 ? "" : "s"}
-                    </span>
-                    <span className="rounded-md border border-white/10 px-2 py-1">
-                      {projectRecords.weekly.length} weekly project
-                      {projectRecords.weekly.length === 1 ? "" : "s"}
-                    </span>
-                    <span className="rounded-md border border-white/10 px-2 py-1">
-                      {projectRecords.capstones.length} capstone
-                      {projectRecords.capstones.length === 1 ? "" : "s"}
-                    </span>
+                  <div className="mt-3 space-y-3">
+                    <div className="grid gap-2 text-xs sm:grid-cols-3">
+                      <span className="rounded-md border border-white/10 px-2 py-1">
+                        {projectRecords.monthly.length} monthly project
+                        {projectRecords.monthly.length === 1 ? "" : "s"}
+                      </span>
+                      <span className="rounded-md border border-white/10 px-2 py-1">
+                        {projectRecords.weekly.length} weekly project
+                        {projectRecords.weekly.length === 1 ? "" : "s"}
+                      </span>
+                      <span className="rounded-md border border-white/10 px-2 py-1">
+                        {projectRecords.capstones.length} capstone
+                        {projectRecords.capstones.length === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                    {[
+                      ...projectRecords.weekly.map((project) => ({ project, type: "weekly" as const })),
+                      ...projectRecords.monthly.map((project) => ({ project, type: "monthly" as const })),
+                      ...projectRecords.capstones.map((project) => ({ project, type: "capstone" as const })),
+                    ].slice(0, 6).map(({ project, type }) => (
+                      <form
+                        key={`${type}-${String(project.id)}`}
+                        action={submitProjectEvidenceAction}
+                        className="grid gap-2 rounded-lg border border-white/10 p-3 sm:grid-cols-2"
+                      >
+                        <input type="hidden" name="roadmapId" value={latestRoadmap?.id ?? ""} />
+                        <input type="hidden" name="projectType" value={type} />
+                        <input type="hidden" name="projectId" value={String(project.id)} />
+                        <div className="sm:col-span-2">
+                          <p className="text-sm font-medium">{String(project.title)}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{type} project</p>
+                        </div>
+                        <Select name="evidenceType" defaultValue="github_repository">
+                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="github_repository">GitHub repository</SelectItem>
+                            <SelectItem value="deployed_application">Deployed application</SelectItem>
+                            <SelectItem value="document">Document</SelectItem>
+                            <SelectItem value="screenshot">Screenshot</SelectItem>
+                            <SelectItem value="other">Other</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <Input name="title" required minLength={3} maxLength={150} placeholder="Evidence title" className="h-8 text-xs" />
+                        <Input name="externalUrl" type="url" placeholder="Evidence URL" className="h-8 text-xs sm:col-span-2" />
+                        <Input name="description" maxLength={2000} placeholder="Short description" className="h-8 text-xs sm:col-span-2" />
+                        <div className="sm:col-span-2">
+                          <Button type="submit" size="sm" variant="outline">Submit project evidence</Button>
+                        </div>
+                      </form>
+                    ))}
                   </div>
                 ) : null}
               </CardContent>

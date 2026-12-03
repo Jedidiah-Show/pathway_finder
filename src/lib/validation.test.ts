@@ -13,6 +13,7 @@ import {
   roadmapTemplateSchema,
   rescheduleSchema,
   recommendationActionSchema,
+  projectEvidenceSchema,
   submissionSchema,
   teamProjectSchema,
 } from "./validation";
@@ -258,6 +259,30 @@ describe("submission validation", () => {
         recommendationId: "bad",
         status: "deleted",
         scheduledDate: "",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates project evidence submissions", () => {
+    expect(
+      projectEvidenceSchema.safeParse({
+        roadmapId: "7ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        projectType: "weekly",
+        projectId: "8ddc4de2-bec2-4c78-b4ef-58d6a4dc1a64",
+        evidenceType: "github_repository",
+        title: "Weekly project repository",
+        description: "Repository with the weekly deliverable.",
+        externalUrl: "https://github.com/example/project",
+      }).success,
+    ).toBe(true);
+    expect(
+      projectEvidenceSchema.safeParse({
+        roadmapId: "bad",
+        projectType: "unknown",
+        projectId: "bad",
+        evidenceType: "unknown",
+        title: "x",
+        description: "",
       }).success,
     ).toBe(false);
   });

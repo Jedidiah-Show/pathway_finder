@@ -16,6 +16,8 @@ import {
   getLearnerRoadmaps,
   getSubmissionsByLearner,
   reviewEvidence,
+  getLearnerProjectRecords,
+  reviewLearnerProject,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient, getAdminUser } from "@/lib/supabase/server";
 import { improvementActionSchema } from "@/lib/validation";
@@ -84,6 +86,38 @@ async function reviewEvidenceAction(formData: FormData) {
   redirect("/mentor/dashboard");
 }
 
+async function reviewProjectAction(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/admin/login");
+  const learnerId = String(formData.get("learnerId") ?? "");
+  const projectType = String(formData.get("projectType") ?? "");
+  const projectId = String(formData.get("projectId") ?? "");
+  const status = String(formData.get("status") ?? "");
+  if (
+    !learnerId ||
+    !["weekly", "monthly", "capstone"].includes(projectType) ||
+    !projectId ||
+    !["reviewed", "requires_improvement", "verified"].includes(status)
+  ) {
+    throw new Error("Invalid project review.");
+  }
+  await reviewLearnerProject({
+    reviewerId: user.id,
+    learnerId,
+    projectType: projectType as "weekly" | "monthly" | "capstone",
+    projectId,
+    status: status as "reviewed" | "requires_improvement" | "verified",
+    strengths: String(formData.get("strengths") ?? ""),
+    weaknesses: String(formData.get("weaknesses") ?? ""),
+    blockers: String(formData.get("blockers") ?? ""),
+    overallFeedback: String(formData.get("overallFeedback") ?? ""),
+    actionItems: [],
+  });
+  redirect("/mentor/dashboard");
+}
+
 export default async function MentorDashboardPage() {
   const supabase = await createSupabaseServerClient();
   const {
@@ -125,6 +159,7 @@ export default async function MentorDashboardPage() {
     submissionCount: number;
     completionPercent: number;
     evidence: Awaited<ReturnType<typeof getEvidenceForLearner>>;
+    projects: Awaited<ReturnType<typeof getLearnerProjectRecords>> | null;
   }> = [];
 
   for (const assignment of assignments ?? []) {
@@ -152,6 +187,14 @@ export default async function MentorDashboardPage() {
     const progress =
       dailyActivities.length > 0 ? calculateLearnerProgress(dailyActivities) : null;
     const evidence = await getEvidenceForLearner(assignment.learner_id);
+    let projects: Awaited<ReturnType<typeof getLearnerProjectRecords>> | null = null;
+    if (latestRoadmap) {
+      try {
+        projects = await getLearnerProjectRecords(assignment.learner_id, latestRoadmap.id);
+      } catch (error) {
+        console.error("Learner project records unavailable", error);
+      }
+    }
 
     learners.push({
       id: learner?.id ?? assignment.learner_id,
@@ -160,6 +203,7 @@ export default async function MentorDashboardPage() {
       submissionCount: submissions.length,
       completionPercent: progress?.completionPercent ?? 0,
       evidence,
+      projects,
     });
   }
 
@@ -240,6 +284,33 @@ export default async function MentorDashboardPage() {
                             <Button type="submit" name="status" value="requires_improvement" size="sm" variant="outline">
                               Needs improvement
                             </Button>
+                          </form>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {learner.projects ? (
+                  <div className="space-y-2 rounded-lg border border-white/10 p-3">
+                    <p className="text-sm font-medium">Project reviews</p>
+                    {[
+                      ...learner.projects.weekly.map((project) => ({ project, type: "weekly" as const })),
+                      ...learner.projects.monthly.map((project) => ({ project, type: "monthly" as const })),
+                      ...learner.projects.capstones.map((project) => ({ project, type: "capstone" as const })),
+                    ].map(({ project, type }) => (
+                      <div key={`${type}-${String(project.id)}`} className="flex flex-col gap-2 border-t border-white/10 pt-2 first:border-0 first:pt-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm">{String(project.title)}</span>
+                          <Badge variant="outline">{type} · {String(project.status)}</Badge>
+                        </div>
+                        {String(project.status) !== "verified" ? (
+                          <form action={reviewProjectAction} className="flex flex-wrap gap-2">
+                            <input type="hidden" name="learnerId" value={learner.id} />
+                            <input type="hidden" name="projectType" value={type} />
+                            <input type="hidden" name="projectId" value={String(project.id)} />
+                            <Button type="submit" name="status" value="reviewed" size="sm" variant="outline">Mark reviewed</Button>
+                            <Button type="submit" name="status" value="verified" size="sm">Verify</Button>
+                            <Button type="submit" name="status" value="requires_improvement" size="sm" variant="outline">Needs improvement</Button>
                           </form>
                         ) : null}
                       </div>

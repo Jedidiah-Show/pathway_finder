@@ -1132,6 +1132,122 @@ export async function getLearnerProjectRecords(learnerId: string, roadmapId: str
   };
 }
 
+export async function submitProjectEvidence(input: {
+  authUserId: string;
+  learnerId: string;
+  roadmapId: string;
+  projectType: "weekly" | "monthly" | "capstone" | "team";
+  projectId: string;
+  evidenceType: "github_repository" | "deployed_application" | "document" | "screenshot" | "other";
+  title: string;
+  description: string;
+  externalUrl: string | null;
+  storagePath: string | null;
+}): Promise<Record<string, unknown>> {
+  const supabase = getSupabaseAdmin();
+  const owner = await requireLearnerOwner(input.authUserId, null);
+  if (owner.id !== input.learnerId) throw new Error("Learner identity mismatch.");
+
+  const projectTable =
+    input.projectType === "weekly"
+      ? "learner_weekly_projects"
+      : input.projectType === "monthly"
+        ? "learner_monthly_projects"
+        : input.projectType === "capstone"
+          ? "learner_capstone_projects"
+          : null;
+  if (projectTable) {
+    const { data: project, error: projectError } = await supabase
+      .from(projectTable)
+      .select("id")
+      .eq("id", input.projectId)
+      .eq("learner_id", owner.id)
+      .eq("roadmap_id", input.roadmapId)
+      .maybeSingle();
+    if (projectError) throw new Error(`Could not verify project: ${projectError.message}`);
+    if (!project) throw new Error("Project does not belong to this learner.");
+  }
+
+  const { data, error } = await supabase
+    .from("project_evidence")
+    .insert({
+      learner_id: owner.id,
+      roadmap_id: input.roadmapId,
+      project_type: input.projectType,
+      project_id: input.projectId,
+      evidence_type: input.evidenceType,
+      title: input.title,
+      description: input.description || null,
+      external_url: input.externalUrl,
+      storage_path: input.storagePath,
+    })
+    .select("*")
+    .single();
+  if (error || !data) throw new Error(`Could not submit project evidence: ${error?.message ?? "unknown error"}`);
+  return data as unknown as Record<string, unknown>;
+}
+
+export async function reviewLearnerProject(input: {
+  reviewerId: string;
+  learnerId: string;
+  projectType: "weekly" | "monthly" | "capstone" | "team";
+  projectId: string;
+  status: "reviewed" | "requires_improvement" | "verified";
+  strengths: string;
+  weaknesses: string;
+  blockers: string;
+  overallFeedback: string;
+  actionItems: string[];
+}): Promise<Record<string, unknown>> {
+  const supabase = getSupabaseAdmin();
+  const { data: assignment, error: assignmentError } = await supabase
+    .from("mentor_assignments")
+    .select("id")
+    .eq("mentor_id", input.reviewerId)
+    .eq("learner_id", input.learnerId)
+    .eq("status", "active")
+    .maybeSingle();
+  const admin = await isAdminEmail((await supabase.auth.admin.getUserById(input.reviewerId)).data.user?.email);
+  if (assignmentError) throw new Error(`Could not verify project reviewer: ${assignmentError.message}`);
+  assertMentorOrAdmin(admin, Boolean(assignment));
+
+  const { data, error } = await supabase
+    .from("project_review_records")
+    .insert({
+      learner_id: input.learnerId,
+      reviewer_id: input.reviewerId,
+      project_type: input.projectType,
+      project_id: input.projectId,
+      review_status: input.status,
+      strengths: input.strengths || null,
+      weaknesses: input.weaknesses || null,
+      blockers: input.blockers || null,
+      overall_feedback: input.overallFeedback || null,
+      action_items: input.actionItems,
+    })
+    .select("*")
+    .single();
+  if (error || !data) throw new Error(`Could not review project: ${error?.message ?? "unknown error"}`);
+
+  const table =
+    input.projectType === "weekly"
+      ? "learner_weekly_projects"
+      : input.projectType === "monthly"
+        ? "learner_monthly_projects"
+        : input.projectType === "capstone"
+          ? "learner_capstone_projects"
+          : null;
+  if (table) {
+    const { error: statusError } = await supabase
+      .from(table)
+      .update({ status: input.status, updated_at: new Date().toISOString() })
+      .eq("id", input.projectId)
+      .eq("learner_id", input.learnerId);
+    if (statusError) throw new Error(`Could not update project status: ${statusError.message}`);
+  }
+  return data as unknown as Record<string, unknown>;
+}
+
 export interface ScheduledLearnerActivity {
   id: string;
   roadmap_id: string;
