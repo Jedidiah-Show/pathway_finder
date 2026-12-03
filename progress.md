@@ -357,6 +357,19 @@ run more frequently); `CRON_SECRET` + `NEXT_PUBLIC_APP_URL` set on Vercel;
 unauthorized invocation returns 401 (verified). `AI_*`/`EMAIL_*` provider vars
 not set (deterministic fallback / noop email). Supabase env pre-existing.
 Migration 0013 + 0014 applied by owner; applied migrations not re-verified live.
+
+## Live smoke (production, 2026-12-03)
+
+- AI `/api/ai/smoke`: `providerName=chain`, `source=ai`,
+  `formallyVerified=false` — Gemini → Groq chain returned schema-valid output.
+- Scheduler `/api/cron/notifications`: `ok=true`, `processed=2`, `created=2`
+  in-app notifications; `emailed=0` (email_enabled defaults false).
+- Email `/api/notifications/test-email`: `providerName=resend`, reached
+  Resend; `ok=false` 403 sender domain `pathwayfinder.vercel.app` not verified
+  (cannot verify a Vercel-hosted domain in Resend).
+- `EMAIL_FROM` set to `Pathfinder <onboarding@resend.dev>` (Resend test mode;
+  test recipient must be the Resend account email) until a paid, verified
+  sending domain is added. Not live-verified end-to-end yet.
 Browser push deferred per plan.
 
 ## Phase 6 AI-assisted daily driver and reviewer (Milestone 5)
