@@ -18,6 +18,7 @@ import {
   reviewEvidence,
   getLearnerProjectRecords,
   reviewLearnerProject,
+  getMentorReviewQueue,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient, getAdminUser } from "@/lib/supabase/server";
 import { improvementActionSchema, projectReviewSchema } from "@/lib/validation";
@@ -226,6 +227,8 @@ export default async function MentorDashboardPage() {
           </p>
         </div>
       </div>
+
+      <MentorReviewQueue mentorId={user.id} />
 
       {learners.length === 0 ? (
         <Card className="card-surface mt-8">
@@ -438,5 +441,38 @@ export default async function MentorDashboardPage() {
         </div>
       )}
     </div>
+  );
+}
+
+async function MentorReviewQueue({ mentorId }: { mentorId: string }) {
+  let queue: Awaited<ReturnType<typeof getMentorReviewQueue>> = [];
+  try {
+    queue = await getMentorReviewQueue(mentorId);
+  } catch {
+    queue = [];
+  }
+  const totalPending = queue.reduce((n, q) => n + q.pendingEvidenceCount + q.submittedProjectsCount + q.submittedCapstoneMilestonesCount, 0);
+  return (
+    <Card className="card-surface mt-8">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-lg">Review queue</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-muted-foreground">{totalPending} item(s) awaiting review across {queue.length} assigned learner(s).</p>
+        {queue.length === 0 ? <p className="text-muted-foreground">No assigned learners.</p> : queue.map((q) => (
+          <div key={q.learnerId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 p-2">
+            <span className="font-medium">{q.learnerName}</span>
+            <span className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <Badge variant="outline">{q.pendingEvidenceCount} evidence</Badge>
+              <Badge variant="outline">{q.submittedProjectsCount} projects</Badge>
+              <Badge variant="outline">{q.submittedCapstoneMilestonesCount} milestones</Badge>
+              <Badge variant="outline">{q.openImprovementActionsCount} actions</Badge>
+              <Badge variant="outline">{q.overdueActivitiesCount} overdue</Badge>
+              <Badge variant="outline">{q.blockedActivitiesCount} blocked</Badge>
+            </span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

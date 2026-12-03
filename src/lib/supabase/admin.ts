@@ -1392,6 +1392,14 @@ export async function reviewLearnerProject(input: {
     p_criterion_results: input.criterionResults,
   });
   if (error || !data) throw new Error(`Could not review project: ${error?.message ?? "unknown error"}`);
+  // Milestone 7: learners are notified when mentor feedback is available.
+  await notifyLearner(input.learnerId, "mentor_feedback_received", {
+    title: "Mentor feedback received",
+    body: `Your ${input.projectType} project received feedback.`,
+    actionUrl: "/learn",
+    metadata: { projectType: input.projectType, projectId: input.projectId, status: input.status, reviewerId: input.reviewerId },
+    idempotencyKey: `mentor_feedback_received:${input.projectType}:${input.projectId}:${input.reviewerId}:${new Date().toISOString()}`,
+  });
   return data as Record<string, unknown>;
 }
 
@@ -2200,6 +2208,15 @@ export async function reviewEvidence(input: {
     entity_id: input.evidenceId,
     metadata: { learner_id: input.learnerId, review_status: input.status },
   });
+  if (input.status === "reviewed") {
+    await notifyLearner(input.learnerId, "mentor_feedback_received", {
+      title: "Mentor feedback received",
+      body: `Your evidence "${data.title}" was reviewed.`,
+      actionUrl: "/learn",
+      metadata: { evidenceId: input.evidenceId, activityId: data.activity_id },
+      idempotencyKey: `mentor_feedback_received:evidence:${input.evidenceId}:${data.reviewed_at ?? ""}`,
+    });
+  }
   if (input.status === "requires_improvement") {
     await notifyLearner(input.learnerId, "evidence_needs_improvement", {
       title: "Evidence needs improvement",
@@ -2781,6 +2798,28 @@ export interface ImprovementActionRecord {
 
 
 /** Best-effort in-app notification for a learner; never blocks core work. */
+async function notifyUser(
+  userId: string,
+  learnerId: string | null,
+  notificationType: Parameters<typeof createNotification>[0]["notificationType"],
+  input: { title: string; body?: string | null; actionUrl?: string | null; metadata?: Record<string, unknown>; idempotencyKey: string },
+): Promise<void> {
+  try {
+    await createNotification({
+      userId,
+      learnerId,
+      notificationType,
+      title: input.title,
+      body: input.body ?? null,
+      actionUrl: input.actionUrl ?? null,
+      metadata: input.metadata ?? {},
+      idempotencyKey: input.idempotencyKey,
+    });
+  } catch {
+    // Notification failure must not break the underlying workflow.
+  }
+}
+
 async function notifyLearner(
   learnerId: string,
   notificationType: Parameters<typeof createNotification>[0]["notificationType"],
@@ -2795,16 +2834,7 @@ async function notifyLearner(
       .maybeSingle();
     const userId = learner?.auth_user_id;
     if (!userId) return;
-    await createNotification({
-      userId,
-      learnerId,
-      notificationType,
-      title: input.title,
-      body: input.body ?? null,
-      actionUrl: input.actionUrl ?? null,
-      metadata: input.metadata ?? {},
-      idempotencyKey: input.idempotencyKey,
-    });
+    await notifyUser(userId, learnerId, notificationType, input);
   } catch {
     // Notification failure must not break the underlying workflow.
   }
@@ -2895,22 +2925,32 @@ export interface MentoredLearnerRecord extends MentorAssignmentRecord {
   progress: {
     totalActivities: number;
     completedActivities: number;
-    completionPercent: number;
+    blockedActivities: number;
+    overdueActivities: number;
+    /** honest fraction of scheduled work completed; NOT competence */
+    completionFraction: number;
   } | null;
 }
 
 export async function assignMentor(input: {
+  /** Authenticated actor; must be an administrator. Never trust form learner ids for authz. */
+  assignedByAuthUserId: string;
   cohortId: string | null;
   mentorId: string;
   learnerId: string;
 }): Promise<MentorAssignmentRecord> {
   const supabase = getSupabaseAdmin();
+  const { data: actor } = await supabase.auth.admin.getUserById(input.assignedByAuthUserId);
+  const admin = await isAdminEmail(actor.user?.email);
+  if (!admin) throw new Error("Only administrators can assign mentors.");
+
   const { data, error } = await supabase
     .from("mentor_assignments")
     .insert({
       cohort_id: input.cohortId,
       mentor_id: input.mentorId,
       learner_id: input.learnerId,
+      assigned_by: input.assignedByAuthUserId,
     })
     .select(
       "id, cohort_id, mentor_id, learner_id, status, assigned_at, assigned_by",
@@ -2974,20 +3014,29 @@ export async function getLearnersForMentor(mentorId: string): Promise<MentoredLe
       }
     }
 
-    const { data: submissions } = await supabase
-      .from("submissions")
-      .select("learner_id, scores, top_pathway_ids, answers")
-      .eq("learner_id", assignment.learner_id)
-      .order("created_at", { ascending: false });
-
-    const progress =
-      submissions?.length
-        ? {
-            totalActivities: submissions.length,
-            completedActivities: submissions.length,
-            completionPercent: 100,
-          }
-        : null;
+    // Real activity progress from persisted normalized activities (no arbitrary %).
+    const { data: activities } = await supabase
+      .from("learner_activities")
+      .select("status, blocked, scheduled_date, due_date")
+      .eq("learner_id", assignment.learner_id);
+    const activityList = (activities ?? []) as Array<{ status: string; blocked: boolean | null; scheduled_date: string | null; due_date: string | null }>;
+    const completedCount = activityList.filter((a) => a.status === "completed" || a.status === "verified").length;
+    const blockedCount = activityList.filter((a) => a.blocked).length;
+    const today = new Date().toISOString().slice(0, 10);
+    const overdueCount = activityList.filter((a) => {
+      const sched = a.scheduled_date ?? a.due_date;
+      return sched && sched < today && a.status !== "completed" && a.status !== "verified";
+    }).length;
+    const progress = activityList.length
+      ? {
+          totalActivities: activityList.length,
+          completedActivities: completedCount,
+          blockedActivities: blockedCount,
+          overdueActivities: overdueCount,
+          // honest fraction of scheduled work completed; NOT competence
+          completionFraction: Math.round((completedCount / activityList.length) * 1000) / 1000,
+        }
+      : null;
 
     result.push({
       ...assignment,
@@ -3318,4 +3367,145 @@ export async function verifyCompetencyRecord(input: {
     metadata: { learner_id: input.learnerId, assessment_status: input.status },
   });
   return data as unknown as CompetencyRecordRecord;
+}
+
+export interface MentorReviewQueueItem {
+  learnerId: string;
+  learnerName: string;
+  pendingEvidenceCount: number;
+  submittedProjectsCount: number;
+  submittedCapstoneMilestonesCount: number;
+  openImprovementActionsCount: number;
+  overdueActivitiesCount: number;
+  blockedActivitiesCount: number;
+}
+
+/** Mentor review queue across assigned (authorized) learners only. */
+export async function getMentorReviewQueue(mentorId: string): Promise<MentorReviewQueueItem[]> {
+  const supabase = getSupabaseAdmin();
+  const { data: assignments, error } = await supabase
+    .from("mentor_assignments")
+    .select("learner_id")
+    .eq("mentor_id", mentorId)
+    .eq("status", "active");
+  if (error) throw new Error(`Could not load mentor assignments: ${error.message}`);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const items: MentorReviewQueueItem[] = [];
+  for (const assignment of assignments ?? []) {
+    const learnerId = assignment.learner_id as string;
+    const [{ data: learner }, { count: pendingEvidence }, { count: submittedWeekly }, { count: submittedMonthly }, { count: submittedCapstone }, { count: submittedCapstoneMilestones }, { count: openImprovement }, { data: activities }] = await Promise.all([
+      supabase.from("learners").select("display_name").eq("id", learnerId).maybeSingle(),
+      supabase.from("activity_evidence").select("id", { count: "exact", head: true }).eq("learner_id", learnerId).eq("review_status", "pending"),
+      supabase.from("learner_weekly_projects").select("id", { count: "exact", head: true }).eq("learner_id", learnerId).eq("status", "submitted"),
+      supabase.from("learner_monthly_projects").select("id", { count: "exact", head: true }).eq("learner_id", learnerId).eq("status", "submitted"),
+      supabase.from("learner_capstone_projects").select("id", { count: "exact", head: true }).eq("learner_id", learnerId).eq("status", "submitted"),
+      supabase.from("learner_capstone_milestones").select("id", { count: "exact", head: true }).eq("learner_id", learnerId).eq("status", "submitted"),
+      supabase.from("improvement_actions").select("id", { count: "exact", head: true }).eq("learner_id", learnerId).in("status", ["pending", "in_progress"]),
+      supabase.from("learner_activities").select("status, blocked, scheduled_date, due_date").eq("learner_id", learnerId),
+    ]);
+    const activityList = (activities ?? []) as Array<{ status: string; blocked: boolean | null; scheduled_date: string | null; due_date: string | null }>;
+    const overdueCount = activityList.filter((a) => {
+      const sched = a.scheduled_date ?? a.due_date;
+      return sched && sched < today && a.status !== "completed" && a.status !== "verified";
+    }).length;
+    items.push({
+      learnerId,
+      learnerName: (learner?.display_name as string) ?? "Learner",
+      pendingEvidenceCount: pendingEvidence ?? 0,
+      submittedProjectsCount: (submittedWeekly ?? 0) + (submittedMonthly ?? 0) + (submittedCapstone ?? 0),
+      submittedCapstoneMilestonesCount: submittedCapstoneMilestones ?? 0,
+      openImprovementActionsCount: openImprovement ?? 0,
+      overdueActivitiesCount: overdueCount,
+      blockedActivitiesCount: activityList.filter((a) => a.blocked).length,
+    });
+  }
+  return items;
+}
+
+export interface TeamProjectFeedbackRecord {
+  id: string;
+  project_id: string;
+  author_id: string | null;
+  target_user_id: string | null;
+  kind: "feedback" | "peer_review";
+  body: string;
+  rating: number | null;
+  created_at: string;
+}
+
+async function assertTeamProjectMember(supabase: ReturnType<typeof getSupabaseAdmin>, projectId: string, userId: string): Promise<boolean> {
+  if (await isAdminEmail((await supabase.auth.admin.getUserById(userId).catch(() => ({ data: null })))?.data?.user?.email)) return true;
+  const { data } = await supabase
+    .from("team_project_members")
+    .select("id")
+    .eq("project_id", projectId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  return Boolean(data);
+}
+
+/** Team project feedback + peer review. Respects project membership. */
+export async function submitTeamProjectFeedback(input: {
+  authUserId: string;
+  projectId: string;
+  kind?: "feedback" | "peer_review";
+  body: string;
+  rating?: number | null;
+  targetUserId?: string | null;
+}): Promise<TeamProjectFeedbackRecord> {
+  const supabase = getSupabaseAdmin();
+  if (!input.authUserId) throw new Error("Unauthorized.");
+  if (!(await assertTeamProjectMember(supabase, input.projectId, input.authUserId))) {
+    throw new Error("Only project members can submit feedback."); // peer review respects membership
+  }
+  const body = input.body?.trim();
+  if (!body) throw new Error("Feedback body is required.");
+  if (input.rating != null && (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5)) {
+    throw new Error("Rating must be an integer 1-5.");
+  }
+  if (input.kind === "peer_review" && input.targetUserId === input.authUserId) {
+    throw new Error("Peer review cannot target yourself.");
+  }
+
+  const { data, error } = await supabase
+    .from("team_project_feedback")
+    .insert({
+      project_id: input.projectId,
+      author_id: input.authUserId,
+      target_user_id: input.targetUserId ?? null,
+      kind: input.kind ?? "feedback",
+      body,
+      rating: input.rating ?? null,
+    })
+    .select("id, project_id, author_id, target_user_id, kind, body, rating, created_at")
+    .single();
+  if (error || !data) throw new Error(`Could not save feedback: ${error?.message ?? "unknown error"}`);
+
+  // Review notifications (no private content in email previews; in-app body ok).
+  const target = input.targetUserId ?? null;
+  if (target && target !== input.authUserId) {
+    await notifyUser(target, null, "project_update_received", {
+      title: input.kind === "peer_review" ? "Peer review received" : "Team project feedback",
+      body: "A teammate added feedback. Open the project to view it.",
+      actionUrl: "/collaboration",
+      metadata: { projectId: input.projectId, kind: input.kind ?? "feedback" },
+      idempotencyKey: `project_update_received:${data.id}`,
+    });
+  }
+  return data as unknown as TeamProjectFeedbackRecord;
+}
+
+export async function getTeamProjectFeedback(projectId: string, authUserId: string): Promise<TeamProjectFeedbackRecord[]> {
+  const supabase = getSupabaseAdmin();
+  if (!(await assertTeamProjectMember(supabase, projectId, authUserId))) {
+    throw new Error("Only project members can view feedback.");
+  }
+  const { data, error } = await supabase
+    .from("team_project_feedback")
+    .select("id, project_id, author_id, target_user_id, kind, body, rating, created_at")
+    .eq("project_id", projectId)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(`Could not load feedback: ${error.message}`);
+  return (data ?? []) as unknown as TeamProjectFeedbackRecord[];
 }

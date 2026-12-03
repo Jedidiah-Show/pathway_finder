@@ -74,6 +74,7 @@ activities, projects, evidence, reviews and next actions.
 | `0011_phase3_atomic_project_reviews.sql` | capstone-milestone evidence, acceptance results and atomic mentor review | Present in source | **Confirmed applied by owner; runtime/RLS not independently verified** |
 | `0012_phase3_activity_project_links.sql` | daily activity → weekly project → monthly/capstone links, same-roadmap guards | Present in source | Ordered apply + trigger logic verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live RLS/runtime not independently verified** |
 | `0013_phase4_review_integrity.sql` | unique scheduled review per learner + type + period (partial unique index) | Present in source | Ordered apply + duplicate rejection verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live runtime not independently verified** |
+| `0015_phase7_team_project_feedback.sql` | `team_project_feedback` + RLS membership + peer review | Present in source | Pending owner application; not live-verified |
 | `0014_phase5_notifications.sql` | `notifications`, `notification_preferences`, `notification_deliveries` + RLS + idempotency + read-only column grant | Present in source | Ordered apply + idempotency verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live RLS/runtime not independently verified** |
 
 No migration in this reconciliation is destructive. Existing assessment,
@@ -100,9 +101,9 @@ milestone order:
 3. AI-assisted daily driver and reviewer (Milestone 5 / Phase 6): provider-
    independent AI layer with deterministic human-reviewed fallback implemented;
    no live AI provider configured; see Phase 6 section.
-4. Mentor and peer review improvements (Milestone 7 / Phase 7): partial;
-   project/capstone review exists, mentor queue and peer review need
-   completion and live verification.
+4. Mentor and peer review improvements (Milestone 7 / Phase 7): mentor queue,
+   real progress, secured assignMentor, team project feedback/peer review +
+   notifications implemented (migration 0015); live verification pending.
 5. Milestone 8 dashboards and reporting are partial and unverified.
 
 ## Phase 1 preparation
@@ -423,3 +424,38 @@ Tests: `provider.test.ts`, narrative non-injection.
 
 **Not yet verified:** live AI provider end-to-end; no provider credentials;
 AI-assisted review persistence with `ai_assisted=true` not exercised live.
+
+## Phase 7 mentor & peer review (Milestone 7)
+
+**Implemented; migration `0015` pending owner application:**
+
+- `0015_phase7_team_project_feedback.sql` — `team_project_feedback`; RLS
+  members read/add; author-only edit/delete; author=`auth.uid()`; target
+  membership not required for self-feedback; kind `feedback`|`peer_review`;
+  rating 1-5. Additive.
+- **Security fix:** `assignMentor` now requires an authenticated administrator
+  (`assignedByAuthUserId` + `isAdminEmail`); no form learner-id authz; previously
+  it had no check. Learners cannot grant mentor permissions.
+- **Real mentor progress:** `getLearnersForMentor` no longer reports fake
+  `completionPercent:100`; returns persisted `totalActivities`,
+  `completedActivities`, `blockedActivities`, `overdueActivities`,
+  `completionFraction` (scheduled work done; NOT competence).
+- **Mentor review queue:** `getMentorReviewQueue(mentorId)` across active
+  assigned learners only — pending evidence, submitted weekly/monthly/capstone
+  + milestones, open improvement actions, overdue/blocked. `/mentor/dashboard`
+  renders it. Existing dashboard independently uses `calculateLearnerProgress`.
+- **Mentor authorization preserved:** `reviewLearnerProject` (active assignment
+  or admin + project-owned + verification gate); `reviewEvidence`;
+  `createImprovementAction`; `assertMentorOrAdmin`; `assertProjectReviewAccess`.
+- **Peer review + team feedback:** `submitTeamProjectFeedback` (membership
+  checked; admin override; peer can't self-target; rating) + `getTeamProjectFeedback`
+  (membership); `/collaboration` form; kind feedback/peer_review.
+- **Review notifications:** `mentor_feedback_received` on project review +
+  evidence reviewed; `evidence_needs_improvement`; `improvement_action_assigned`;
+  `project_update_received` on team feedback; notification failure never blocks.
+- **Improvement actions** preserved + notify; recommendation→activity conversion
+  preserved; review history preserved; feedback tied to activity/project.
+
+**Not yet verified:** live migration `0015`; live RLS; peer-review notifications
+end-to-end; `project_assignment_received`/`project_milestone_due` emission;
+live `emailed>0` scheduler observation. Suite 16/103; typecheck + build pass.

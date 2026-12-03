@@ -14,6 +14,7 @@ import {
   getDiscussionComments,
   getAuthorizedDiscussions,
   getAuthorizedTeamProjects,
+  submitTeamProjectFeedback,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -23,6 +24,22 @@ export const metadata: Metadata = {
   title: "Collaboration",
   robots: { index: false, follow: false },
 };
+
+
+async function submitTeamProjectFeedbackAction(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/admin/login");
+  const projectId = String(formData.get("projectId") ?? "");
+  const body = String(formData.get("body") ?? "").trim();
+  const kind = formData.get("kind") === "peer_review" ? "peer_review" : "feedback";
+  const ratingRaw = formData.get("rating");
+  const rating = ratingRaw ? Number(ratingRaw) : null;
+  if (!projectId || !body) throw new Error("Project and feedback body are required.");
+  await submitTeamProjectFeedback({ authUserId: user.id, projectId, kind, body, rating });
+  redirect("/collaboration");
+}
 
 async function createDiscussionAction(formData: FormData) {
   "use server";
@@ -224,6 +241,21 @@ export default async function CollaborationPage() {
             <CardContent className="space-y-2 text-sm text-muted-foreground">
               {project.description ? <p>{project.description}</p> : null}
               {project.objectives ? <p>{project.objectives}</p> : null}
+              <form action={submitTeamProjectFeedbackAction} className="mt-2 flex flex-col gap-2 border-t border-white/10 pt-2">
+                <input type="hidden" name="projectId" value={project.id} />
+                <textarea name="body" placeholder="Add feedback or peer review..." required minLength={1} className="min-h-16 rounded-md border border-white/10 bg-background p-2 text-xs" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <select name="kind" className="h-9 rounded-md border border-white/10 bg-background px-2 text-xs">
+                    <option value="feedback">Feedback</option>
+                    <option value="peer_review">Peer review</option>
+                  </select>
+                  <select name="rating" className="h-9 rounded-md border border-white/10 bg-background px-2 text-xs">
+                    <option value="">No rating</option>
+                    <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
+                  </select>
+                  <Button type="submit" size="sm" variant="outline">Submit</Button>
+                </div>
+              </form>
             </CardContent>
           </Card>
         ))}
