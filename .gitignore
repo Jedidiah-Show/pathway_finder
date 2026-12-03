@@ -9,3 +9,9 @@ out
 coverage
 .vercel
 .env*
+
+# Personal/unrelated artifacts — never commit
+*.pdf
+*.docx
+*.zip
+ayomide-shogbe*
