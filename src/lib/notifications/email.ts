@@ -94,7 +94,7 @@ export class ResendEmailProvider implements EmailProvider {
 }
 
 export function createEmailProvider(env: NodeJS.ProcessEnv = process.env): EmailProvider {
-  const provider = (env.EMAIL_PROVIDER ?? "").toLowerCase();
+  const provider = (env.EMAIL_PROVIDER ?? (env.RESEND_API_KEY ?? env.EMAIL_API_KEY ? "resend" : "")).toLowerCase();
   const sender = env.EMAIL_FROM ?? "Pathfinder <notifications@pathfinder.local>";
   if (provider === "resend" && (env.RESEND_API_KEY ?? env.EMAIL_API_KEY)) {
     return new ResendEmailProvider(env.RESEND_API_KEY ?? env.EMAIL_API_KEY!, sender, env.RESEND_API_URL ?? "https://api.resend.com");

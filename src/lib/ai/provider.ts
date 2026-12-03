@@ -200,9 +200,17 @@ function buildProvider(name: string, env: NodeJS.ProcessEnv, timeoutMs: number):
 export function createAiProvider(env: NodeJS.ProcessEnv = process.env): AiProvider {
   const timeoutMs = timeoutFrom(env);
   const chain: AiProvider[] = [];
-  const primary = buildProvider(env.AI_PROVIDER ?? "", env, timeoutMs);
+  const geminiKey = env.GEMINI_API_KEY ?? env.AI_API_KEY;
+  const groqKey = env.GROQ_API_KEY ?? env.AI_API_KEY;
+  // Explicit selector wins; otherwise auto-detect from provided keys.
+  const primaryName = env.AI_PROVIDER ??
+    (geminiKey ? "gemini" : groqKey ? "groq" : env.AI_API_URL ? "http" : "");
+  // Gemini -> Groq fallback when Groq key present and not already primary.
+  const fallbackName = env.AI_FALLBACK_PROVIDER ??
+    (primaryName.toLowerCase() !== "groq" && groqKey ? "groq" : "");
+  const primary = buildProvider(primaryName, env, timeoutMs);
   if (primary) chain.push(primary);
-  const fallback = buildProvider(env.AI_FALLBACK_PROVIDER ?? "", env, timeoutMs);
+  const fallback = buildProvider(fallbackName, env, timeoutMs);
   if (fallback) chain.push(fallback);
   if (chain.length === 0) return new NoopAiProvider();
   if (chain.length === 1) return chain[0];
