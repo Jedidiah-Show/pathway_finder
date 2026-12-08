@@ -566,3 +566,33 @@ src/lib/{ai,notifications,reviews,roadmaps,projects,supabase}/**, progress.md,
 vercel.json, .env.example, supabase/migrations/0012-0015 (+ none new here).
 **Migrations applied by owner:** 0012, 0013, 0014, 0015 (per user; not
 re-verified live here). **No new migration in Milestone-9 sweep.**
+
+## Live authenticated journey test (dummy account, 2026-12-08)
+
+**Foundation verified end-to-end on production Supabase + Vercel** with a
+temporary confirmed dummy learner (email-confirmation requirement temporarily
+disabled by owner, **must re-enable**; test account + generated `FE` roadmap
+left for owner cleanup; **nothing sensitive captured**):
+
+1. `POST /api/submissions` `201` + token; `/results/[token]` `200` ranked
+   results; leader **Frontend Engineering**.
+2. `confirmPathway` (server action) `303 -> /today`.
+3. **Roadmap provisioned:** `learner_roadmaps` `pathway_id=FE`, `template_id`
+   set, `Template v1`, `start_date 2026-12-08`, `target_end_date 2027-03-02`
+   (12 weeks); `template_id` = **system-generated complete template** (no
+   published FE template found); **84 scheduled daily activities** rendered;
+   legacy `roadmap` snapshot + normalized activities + projects + capstone
+   created. `/learn` full roadmap + `/today` scheduled work render.
+4. **Today's learning task** `Learn: Semantic HTML and accessible markup`
+   (FE first learning goal); `activity_type=learn`; estimated time; purpose;
+   `Due today=1`. **Project context:** `Weekly project 1`, `Monthly outcome`,
+   `Capstone`. **Journal** + **scheduled reviews** + **notifications** +
+   **pending reviews** + **recommended next actions** + **next recommended
+   action** + **progress** (honest `completionFraction`, not competence).
+5. **Logout** added + verified rendered in header.
+6. typecheck + **105 tests** + build + redeploy (`exit=0`).
+
+**Remaining honest gaps unchanged.** **Cleanup:** delete temporary
+`pathfinder.dummy*` auth users + generated `FE` learner roadmap; **re-enable
+Supabase "Confirm email".** Milestone-9 live checks now partially verified;
+live RLS / mentor / admin / email-scheduler still open.
