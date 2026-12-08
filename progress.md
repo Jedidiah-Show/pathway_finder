@@ -75,6 +75,7 @@ activities, projects, evidence, reviews and next actions.
 | `0012_phase3_activity_project_links.sql` | daily activity → weekly project → monthly/capstone links, same-roadmap guards | Present in source | Ordered apply + trigger logic verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live RLS/runtime not independently verified** |
 | `0013_phase4_review_integrity.sql` | unique scheduled review per learner + type + period (partial unique index) | Present in source | Ordered apply + duplicate rejection verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live runtime not independently verified** |
 | `0015_phase7_team_project_feedback.sql` | `team_project_feedback` + RLS membership + peer review | Present in source | **confirmed applied by owner; live RLS/runtime not independently verified** |
+| `0016_learner_scheduling_preferences.sql` | `learner_preferences` + RLS + calendar scheduling fields | Present in source | **confirmed applied by owner; live runtime not independently verified** |
 | `0014_phase5_notifications.sql` | `notifications`, `notification_preferences`, `notification_deliveries` + RLS + idempotency + read-only column grant | Present in source | Ordered apply + idempotency verified on local PostgreSQL 17 scratch DB; **confirmed applied by owner; live RLS/runtime not independently verified** |
 
 No migration in this reconciliation is destructive. Existing assessment,
