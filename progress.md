@@ -485,3 +485,46 @@ live `emailed>0` scheduler observation. Suite 16/103; typecheck + build pass.
 
 **Not yet verified:** live counts on Supabase; full pagination beyond `limit`
 on status breakdowns (counts use `head`); Milestone-9 QA pending.
+
+## Journey reconciliation (user foundation, 2026-12-08)
+
+**Gap found & fixed.** Confirmed in source that `confirmPathway` previously only
+inserted `learner_pathways`; **no roadmap was created** in the learner journey
+(`createLearnerRoadmap` only reachable via admin `assignRoadmapTemplate`; the
+`/results` `generateRoadmapFromAssessment` output is an unpersisted preview;
+the in-page `/learn` daily list renders the legacy 2-milestone JSON snapshot,
+not the full normalized template schedule). Also found **no draft→published
+transition** for roadmap templates (`createRoadmapTemplate(status='published')`
++ `addRoadmapTemplateHierarchy` rejected; `addRoadmapTemplateHierarchy` rejects
+published; no publish action/API), so published complete templates could not be
+created in-app.
+
+**Added:**
+- `ensureLearnerRoadmap()` — called after `confirmLearnerPathway`; prefers
+  highest-version **published** template for the pathway; otherwise creates +
+  publishes a **complete generated** template version + assigns it; never
+  overwrites an existing roadmap; server-derived `auth_user_id`; `start_date`
+  today. Fallback generated template, NOT verified course content.
+- `publishRoadmapTemplate()` + admin-only semantics; verifies completeness
+  (competencies, monthly outcomes, weekly objectives, daily activities,
+  capstone); rejects published in-place edit / archived; new version for
+  changes.
+- `buildCompleteRoadmapHierarchy()` — deterministic full-duration hierarchy
+  (`GENERATED_TEMPLATE_WEEKS=12`, daily ×weeks×7, weekly, monthly, capstone +
+  milestones); `roadmapHierarchySchema`-validated for all 13 pathways. NOT
+  claimed as reviewed/published curriculum.
+- `confirmPathway` redirects to **`/today`**.
+- `getLearnerFullSchedule()` + `/learn` **complete roadmap** view (every day
+  incl. completed; date, type, effort, status, project); `/today` already
+  scheduled normalized activities; project context shown.
+- `/today` **journal** + scheduled reviews + pending reviews + notifications +
+  next action.
+
+**Verified offline:** typecheck; **17 test files / 105 tests**; production
+build; NOT live-verified on Supabase. **Faithful scope check against your
+foundation:** (1) assessment→ranked pathway ✓; (2) register + choose pathway ✓
+(+ auto roadmap); (3) `/today` learning task + project context + journal +
+reviews + notifications + next action + full roadmap access; **"project for the
+day" = weekly project + activity deliverables, not a separate per-day project**;
+complete duration roadmap = `learner_activities` scheduled `dayNumber` across
+full duration + rendered.
