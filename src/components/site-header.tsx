@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Compass } from "lucide-react";
+import { SignOutButton } from "@/components/sign-out-button";
 
 export function SiteHeader() {
   return (
@@ -54,6 +55,7 @@ export function SiteHeader() {
           >
             Administrator
           </Link>
+          <SignOutButton />
         </nav>
       </div>
     </header>
