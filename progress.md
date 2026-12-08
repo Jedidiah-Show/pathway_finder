@@ -528,3 +528,41 @@ reviews + notifications + next action + full roadmap access; **"project for the
 day" = weekly project + activity deliverables, not a separate per-day project**;
 complete duration roadmap = `learner_activities` scheduled `dayNumber` across
 full duration + rendered.
+
+## Milestone 9 — verification sweep (offline; live checks outstanding)
+
+**Run:** `npm run typecheck` (clean) · `npm test` (**17 files / 105 tests**)
+· `npm run build` (`exit=0`).
+
+**Admin publish:** `/admin/roadmaps` “Publish draft templates” →
+`publishRoadmapTemplate`; create form no longer offers `published` for
+incomplete templates; `publishRoadmapTemplate` verifies completeness even when
+already published.
+
+**Checklist status (honest):**
+
+| Item | Status |
+|---|---|
+| Assessment regression | Pass (`scoring.test.ts`); live not re-run |
+| Roadmap template authoring + assignment | Code + tests; generated-template schema tested for all 13 pathways; **no live published template verified** |
+| Daily / weekly / monthly scheduling | `schedule` + `period` + `today` tests; live `scheduled_date` not verified; **calendar-aware capacity/dependency scheduling partial** |
+| Project + capstone progression | Code; `review.test.ts`, project review RPC applied (owner); live not re-run |
+| Execution history | `execution.test.ts`; live not verified |
+| Review calculations | `synthesize`, `period` tests; live not verified |
+| AI fallback | `service` + `provider` tests incl. noop/throw/invalid + chain; **live provider already smoke-tested (Gemini→Groq); fallback re-tested offline** |
+| Notification idempotency | `schedule` keys + DB unique `idempotency_key`; scratch-PG verified earlier; live `emailed>0` not observed |
+| Notification preferences / quiet hours / timezone | `time` + `schedule` tests; live not verified |
+| Email retry | `retryFailedEmails` backoff + `retrying`; test `Resend` send verified; **retry against Resend not observed** |
+| Learner / mentor / admin authorization | Source checks + `authz.test`; **not verified Learner A/B live**; `assignMentor` hardened |
+| RLS | Migration policies in source; scratch-PG partial; **live RLS not verified** |
+| Mobile + desktop | Build; not browser-tested |
+| Migration verification | Source inspection + scratch-PG for 0007/0012/0013/0014; **0015 applied by owner**; ordered additive; no destructive migration |
+| Production build | `exit=0` |
+| Authenticated production smoke | **Not run** (no test account + secrets in sandbox) |
+
+**Files modified:** src/app/{learn,today,collaboration,notifications}/**, 
+src/app/admin/(protected)/roadmaps/page.tsx, src/app/api/{ai,cron,notifications}/**,
+src/lib/{ai,notifications,reviews,roadmaps,projects,supabase}/**, progress.md,
+vercel.json, .env.example, supabase/migrations/0012-0015 (+ none new here).
+**Migrations applied by owner:** 0012, 0013, 0014, 0015 (per user; not
+re-verified live here). **No new migration in Milestone-9 sweep.**

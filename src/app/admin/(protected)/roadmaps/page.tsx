@@ -21,6 +21,7 @@ import {
   createRoadmapTemplate,
   getCohorts,
   getRoadmapTemplates,
+  publishRoadmapTemplate,
   listLearners,
 } from "@/lib/supabase/admin";
 import { getAdminUser } from "@/lib/supabase/server";
@@ -87,6 +88,16 @@ async function assignTemplateAction(formData: FormData) {
     startDate: parsed.data.startDate,
     careerObjective: parsed.data.careerObjective,
   });
+  redirect("/admin/roadmaps");
+}
+
+async function publishTemplateAction(formData: FormData) {
+  "use server";
+  const admin = await getAdminUser();
+  if (!admin) redirect("/admin/login");
+  const templateId = String(formData.get("templateId") ?? "");
+  if (!templateId) throw new Error("Template id is required.");
+  await publishRoadmapTemplate({ adminAuthUserId: admin.id, templateId });
   redirect("/admin/roadmaps");
 }
 
@@ -198,7 +209,6 @@ export default async function RoadmapsPage() {
                 <SelectTrigger id="template-status"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="draft">Draft</SelectItem>
-                  <SelectItem value="published">Published</SelectItem>
                   <SelectItem value="archived">Archived</SelectItem>
                 </SelectContent>
               </Select>

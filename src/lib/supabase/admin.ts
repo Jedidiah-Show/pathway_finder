@@ -3626,7 +3626,6 @@ export async function publishRoadmapTemplate(input: {
     .maybeSingle();
   if (error) throw new Error(`Could not verify template: ${error.message}`);
   if (!template) throw new Error("Roadmap template not found.");
-  if (template.status === "published") return; // idempotent
   if (template.status === "archived") throw new Error("Archived templates cannot be published; create a new version.");
 
   const hierarchy = await getRoadmapTemplateHierarchy(input.templateId);
@@ -3637,6 +3636,8 @@ export async function publishRoadmapTemplate(input: {
   if (hierarchy.dailyActivities.length === 0) missing.push("daily activities");
   if (hierarchy.capstone === null) missing.push("capstone");
   if (missing.length) throw new Error(`Template is incomplete; missing: ${missing.join(", ")}.`);
+
+  if (template.status === "published") return; // idempotent, verified complete
 
   const { error: updateError } = await supabase
     .from("roadmap_templates")
