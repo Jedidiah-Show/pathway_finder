@@ -3605,3 +3605,215 @@ export async function getReviewCompletionSummary(): Promise<ReviewCompletionSumm
     mentorVerifiedProjects: verified,
   };
 }
+
+/**
+ * Publish a complete draft template version. Requires administrator + a
+ * complete hierarchy. Published versions are immutable; create a new version
+ * for changes. No data is removed.
+ */
+export async function publishRoadmapTemplate(input: {
+  adminAuthUserId: string;
+  templateId: string;
+}): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  const { data: actor } = await supabase.auth.admin.getUserById(input.adminAuthUserId);
+  if (!(await isAdminEmail(actor.user?.email))) throw new Error("Only administrators can publish roadmap templates.");
+
+  const { data: template, error } = await supabase
+    .from("roadmap_templates")
+    .select("id, status")
+    .eq("id", input.templateId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not verify template: ${error.message}`);
+  if (!template) throw new Error("Roadmap template not found.");
+  if (template.status === "published") return; // idempotent
+  if (template.status === "archived") throw new Error("Archived templates cannot be published; create a new version.");
+
+  const hierarchy = await getRoadmapTemplateHierarchy(input.templateId);
+  const missing: string[] = [];
+  if (hierarchy.competencies.length === 0) missing.push("competencies");
+  if (hierarchy.monthlyOutcomes.length === 0) missing.push("monthly outcomes");
+  if (hierarchy.weeklyObjectives.length === 0) missing.push("weekly objectives");
+  if (hierarchy.dailyActivities.length === 0) missing.push("daily activities");
+  if (hierarchy.capstone === null) missing.push("capstone");
+  if (missing.length) throw new Error(`Template is incomplete; missing: ${missing.join(", ")}.`);
+
+  const { error: updateError } = await supabase
+    .from("roadmap_templates")
+    .update({ status: "published", updated_at: new Date().toISOString() })
+    .eq("id", input.templateId);
+  if (updateError) throw new Error(`Could not publish template: ${updateError.message}`);
+
+  await supabase.from("audit_logs").insert({
+    actor_id: input.adminAuthUserId,
+    action: "roadmap_template_published",
+    entity_type: "roadmap_template",
+    entity_id: input.templateId,
+    metadata: {},
+  });
+}
+
+const GENERATED_TEMPLATE_VERSION = 1;
+const GENERATED_TEMPLATE_WEEKS = 12;
+
+/**
+ * Ensure a learner has a roadmap for a confirmed pathway.
+ *
+ * Prefer a published template version for the pathway (highest version).
+ * If none exists, create + publish a complete generated template version
+ * (full duration daily/weekly/monthly + capstone) and assign it. This is the
+ * explicitly supported deterministic fallback; no template content is invented
+ * as verified course material, and no existing roadmap is overwritten.
+ */
+export async function ensureLearnerRoadmap(input: {
+  learnerId: string;
+  authUserId: string;
+  pathwayId: string;
+  careerObjective: string;
+  startDate?: string;
+}): Promise<LearnerRoadmapRecord | null> {
+  const supabase = getSupabaseAdmin();
+  const pathwayId = input.pathwayId;
+  if (!PATHWAY_IDS.includes(pathwayId as (typeof PATHWAY_IDS)[number])) throw new Error("Unknown pathway.");
+
+  const existingRoadmaps = await getLearnerRoadmaps(input.learnerId);
+  const already = existingRoadmaps.find((roadmap) => roadmap.pathway_id === pathwayId);
+  if (already) return already; // do not overwrite existing roadmaps
+
+  const startDate = input.startDate ?? new Date().toISOString().slice(0, 10);
+  const careerObjective = input.careerObjective.trim().slice(0, 300) || `Pursue a career in ${pathwayId}`;
+
+  // 1) Prefer highest-version published template for this pathway.
+  const { data: published, error: publishedError } = await supabase
+    .from("roadmap_templates")
+    .select("id")
+    .eq("pathway_id", pathwayId)
+    .eq("status", "published")
+    .order("version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (publishedError) throw new Error(`Could not load roadmap templates: ${publishedError.message}`);
+
+  if (published) {
+    return assignRoadmapTemplate({
+      adminAuthUserId: input.authUserId, // server-side identity; NOT a form-supplied authorization
+      learnerId: input.learnerId,
+      templateId: published.id,
+      cohortId: null,
+      startDate,
+      careerObjective,
+    });
+  }
+
+  // 2) Deterministic complete generated template fallback.
+  const { buildCompleteRoadmapHierarchy } = await import("@/lib/roadmaps/template-generate");
+  const generated = buildCompleteRoadmapHierarchy({
+    pathwayId: pathwayId as (typeof PATHWAY_IDS)[number],
+    durationWeeks: GENERATED_TEMPLATE_WEEKS,
+    careerObjective,
+  });
+
+  let templateId: string;
+  const { data: existingDraft } = await supabase
+    .from("roadmap_templates")
+    .select("id, status")
+    .eq("pathway_id", pathwayId)
+    .eq("version", GENERATED_TEMPLATE_VERSION)
+    .eq("target_experience_level", "complete-beginner")
+    .eq("target_duration_weeks", GENERATED_TEMPLATE_WEEKS)
+    .maybeSingle();
+
+  if (existingDraft?.id) {
+    templateId = existingDraft.id;
+    // Fill any incomplete hierarchy left by an earlier failed attempt.
+    const current = await getRoadmapTemplateHierarchy(templateId);
+    if (current.dailyActivities.length === 0 || current.capstone === null) {
+      await addRoadmapTemplateHierarchy({ adminAuthUserId: input.authUserId, templateId, ...generated });
+    }
+  } else {
+    const created = await createRoadmapTemplate({
+      adminAuthUserId: input.authUserId,
+      pathwayId,
+      title: `${pathwayId} complete generated roadmap`.slice(0, 150),
+      description: "Deterministic complete roadmap generated because no published template exists.",
+      targetExperienceLevel: "complete-beginner",
+      targetDurationWeeks: GENERATED_TEMPLATE_WEEKS,
+      version: GENERATED_TEMPLATE_VERSION,
+      status: "draft",
+    });
+    templateId = created.id;
+    await addRoadmapTemplateHierarchy({
+      adminAuthUserId: input.authUserId,
+      templateId,
+      ...generated,
+    });
+  }
+
+  // Publish system-generated template version (not an in-place edit; new version row).
+  const { error: publishError } = await supabase
+    .from("roadmap_templates")
+    .update({ status: "published", updated_at: new Date().toISOString() })
+    .eq("id", templateId)
+    .eq("status", "draft");
+  if (publishError) throw new Error(`Could not publish generated template: ${publishError.message}`);
+
+  return assignRoadmapTemplate({
+    adminAuthUserId: input.authUserId,
+    learnerId: input.learnerId,
+    templateId,
+    cohortId: null,
+    startDate,
+    careerObjective,
+  });
+}
+
+export interface FullScheduledActivity {
+  id: string;
+  title: string;
+  scheduledDate: string | null;
+  weekNumber: number | null;
+  activityType: string;
+  estimatedMinutes: number;
+  status: string;
+  projectTitle: string | null;
+}
+
+/** Complete dated daily roadmap (all periods, incl. completed) for a roadmap. */
+export async function getLearnerFullSchedule(learnerId: string, roadmapId: string): Promise<FullScheduledActivity[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("learner_activities")
+    .select("id, title, scheduled_date, due_date, activity_type, estimated_minutes, status, sort_order, weekly_project:learner_weekly_projects!learner_activities_weekly_project_id_fkey(title, week_number)")
+    .eq("learner_id", learnerId)
+    .eq("roadmap_id", roadmapId)
+    .order("scheduled_date", { ascending: true })
+    .order("sort_order", { ascending: true });
+  if (error) {
+    // Retry without optional project embed if relation unavailable
+    const { data: plain, error: plainError } = await supabase
+      .from("learner_activities")
+      .select("id, title, scheduled_date, due_date, activity_type, estimated_minutes, status, sort_order")
+      .eq("learner_id", learnerId)
+      .eq("roadmap_id", roadmapId)
+      .order("scheduled_date", { ascending: true })
+      .order("sort_order", { ascending: true });
+    if (plainError) throw new Error(`Could not load full schedule: ${plainError.message}`);
+    return ((plain ?? []) as Array<Record<string, unknown>>).map((a) => mapFullSchedule(a, null));
+  }
+  return ((data ?? []) as Array<Record<string, unknown>>).map((a) =>
+    mapFullSchedule(a, (a.weekly_project as { title?: string; week_number?: number } | null) ?? null));
+}
+
+function mapFullSchedule(a: Record<string, unknown>, project: { title?: string; week_number?: number } | null): FullScheduledActivity {
+  const scheduledDate = (a.scheduled_date as string | null) ?? (a.due_date as string | null);
+  return {
+    id: a.id as string,
+    title: a.title as string,
+    scheduledDate,
+    weekNumber: project?.week_number ?? null,
+    activityType: (a.activity_type as string) ?? "learn",
+    estimatedMinutes: (a.estimated_minutes as number) ?? 0,
+    status: (a.status as string) ?? "not_started",
+    projectTitle: project?.title ?? null,
+  };
+}

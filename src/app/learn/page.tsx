@@ -21,6 +21,7 @@ import {
   createDailyExecutionLog,
   ensureLearner,
   confirmLearnerPathway,
+  ensureLearnerRoadmap,
   getConfirmedLearnerPathway,
   getEvidenceForLearner,
   getJournalEntriesForLearner,
@@ -31,6 +32,7 @@ import {
   requireLearnerOwner,
   getLearnerProjectRecords,
   getLearnerTodayActivities,
+  getLearnerFullSchedule,
   getReviewRecommendations,
   submitProjectEvidence,
   updateReviewRecommendation,
@@ -301,7 +303,15 @@ async function confirmPathway(formData: FormData) {
     pathwayId: parsed.data.pathwayId,
     reason: parsed.data.reason,
   });
-  redirect("/learn");
+  // Provision a complete, template-driven (or deterministic complete generated
+  // fallback) roadmap for the chosen pathway; never overwrites an existing one.
+  await ensureLearnerRoadmap({
+    learnerId: learner.id,
+    authUserId: user.id,
+    pathwayId: parsed.data.pathwayId,
+    careerObjective: parsed.data.reason.trim() || `Pursue a career in ${parsed.data.pathwayId}`,
+  });
+  redirect("/today");
 }
 
 export default async function LearnPage() {
@@ -330,6 +340,10 @@ export default async function LearnPage() {
     ? (latestRoadmap.roadmap as PersistedCareerRoadmap)
     : null;
   const dailyActivities = persistedRoadmap?.dailyActivities ?? [];
+  let fullSchedule: Awaited<ReturnType<typeof getLearnerFullSchedule>> = [];
+  if (learner && latestRoadmap) {
+    try { fullSchedule = await getLearnerFullSchedule(learner.id, latestRoadmap.id); } catch { fullSchedule = []; }
+  }
   const progress =
     dailyActivities.length > 0 ? calculateLearnerProgress(dailyActivities) : null;
   const learnerEvidence = learner ? await safeFetch(() => getEvidenceForLearner(learner.id)) : [];
@@ -612,6 +626,19 @@ export default async function LearnPage() {
                 ) : null}
               </CardContent>
             </Card>
+            {fullSchedule.length > 0 ? (
+              <details className="rounded-lg border border-white/10 p-3">
+                <summary className="cursor-pointer text-sm font-medium">Complete roadmap — every day for the full duration</summary>
+                <ol className="mt-3 max-h-96 space-y-1 overflow-y-auto text-xs">
+                  {fullSchedule.map((activity) => (
+                    <li key={activity.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 pb-1">
+                      <span className="font-medium">{activity.scheduledDate ?? "unscheduled"} · {activity.title}</span>
+                      <span className="text-muted-foreground">{activity.activityType} · {activity.estimatedMinutes}m · {activity.status}{activity.projectTitle ? ` · ${activity.projectTitle}` : ""}</span>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            ) : null}
             {latestRoadmap ? (
               <Card className="border-white/10 bg-white/[0.02]">
                 <CardHeader className="pb-3">

@@ -17,6 +17,7 @@ import {
   setLearnerActivityPriority,
   updateLearnerRoadmapActivityStatus,
   getEvidenceForLearner,
+  createJournalEntry,
   createScheduledReview,
   getReviewsForLearner,
 } from "@/lib/supabase/admin";
@@ -95,6 +96,31 @@ async function setBlocker(formData: FormData) {
   redirect("/today");
 }
 
+
+
+async function addJournal(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const learner = await ensureLearner(user.id, user.email ?? null);
+  if (!learner) throw new Error("Learner profile not found.");
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const read = (name: string) => { const v = formData.get(name); return v ? String(v).trim() || null : null; };
+  await createJournalEntry({
+    authUserId: user.id,
+    learnerId: learner.id,
+    activityId: null,
+    entryDate: todayKey,
+    whatILearned: read("whatILearned"),
+    whatIPractised: read("whatIPractised"),
+    whatIBuilt: read("whatIBuilt"),
+    challenges: read("challenges"),
+    resolution: read("resolution"),
+    nextSteps: read("nextSteps"),
+  });
+  redirect("/today");
+}
 
 async function generateScheduledReview(formData: FormData) {
   "use server";
@@ -305,6 +331,23 @@ export default async function TodayPage() {
               </form>
             </div>
           ))}
+        </CardContent>
+      </Card>
+
+      <Card className="border-white/10 bg-card/80">
+        <CardHeader>
+          <CardTitle className="text-lg">Today&apos;s journal</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form action={addJournal} className="grid gap-2 text-sm">
+            <Input name="whatILearned" placeholder="What I learned" />
+            <Input name="whatIPractised" placeholder="What I practised" />
+            <Input name="whatIBuilt" placeholder="What I built / produced" />
+            <Input name="challenges" placeholder="Blockers / challenges" />
+            <Input name="resolution" placeholder="Resolution / what changed" />
+            <Input name="nextSteps" placeholder="Next steps" />
+            <Button type="submit" size="sm" variant="outline" className="w-fit">Add journal entry</Button>
+          </form>
         </CardContent>
       </Card>
 
