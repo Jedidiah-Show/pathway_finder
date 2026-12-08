@@ -22,6 +22,7 @@ import {
   getCohorts,
   getRoadmapTemplates,
   publishRoadmapTemplate,
+  seedGeneratedPublishedTemplatesForAllPathways,
   listLearners,
 } from "@/lib/supabase/admin";
 import { getAdminUser } from "@/lib/supabase/server";
@@ -88,6 +89,14 @@ async function assignTemplateAction(formData: FormData) {
     startDate: parsed.data.startDate,
     careerObjective: parsed.data.careerObjective,
   });
+  redirect("/admin/roadmaps");
+}
+
+async function seedAllPathwaysAction() {
+  "use server";
+  const admin = await getAdminUser();
+  if (!admin) redirect("/admin/login");
+  await seedGeneratedPublishedTemplatesForAllPathways({ adminAuthUserId: admin.id });
   redirect("/admin/roadmaps");
 }
 

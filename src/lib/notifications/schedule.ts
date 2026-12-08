@@ -10,6 +10,14 @@ export interface SchedulableActivity {
   status: string;
 }
 
+export interface SchedulableProjectMilestone {
+  id: string;
+  title: string;
+  dueDate: string | null; // yyyy-mm-dd
+  status: string;
+  projectTitle?: string | null;
+}
+
 const COMPLETE = new Set(["completed", "verified"]);
 
 function nextDay(isoDate: string): string {
@@ -35,6 +43,7 @@ export function generateReminderCandidates(input: {
   userId: string;
   learnerId: string | null;
   activities: SchedulableActivity[];
+  projectMilestones?: SchedulableProjectMilestone[];
 }): NotificationCandidate[] {
   const prefs = input.preferences;
   const local = zonedParts(input.now, prefs.timezone);
@@ -44,6 +53,18 @@ export function generateReminderCandidates(input: {
 
   // --- Scheduled daily reminders (respect quiet hours) ---
   if (!quiet) {
+    if (prefs.dailyPlanReminderEnabled) {
+      candidates.push({
+        ...base,
+        notificationType: "daily_plan_available",
+        title: "Your plan for today is ready",
+        body: "Open Today to see scheduled work, projects and reviews.",
+        actionUrl: "/today",
+        metadata: { date: local.isoDate },
+        idempotencyKey: `daily_plan_available:${input.userId}:${local.isoDate}`,
+      });
+    }
+
     if (prefs.dailyPlanReminderEnabled && timeReached(local.hm, normalizeHm(prefs.dailyPlanReminderTime, "08:00"))) {
       const scheduledToday = input.activities.filter((a) => (a.scheduledDate ?? a.dueDate) === local.isoDate && !COMPLETE.has(a.status));
       candidates.push({
@@ -132,6 +153,27 @@ export function generateReminderCandidates(input: {
           actionUrl: "/today",
           metadata: { activityId: activity.id, scheduledDate: scheduled },
           idempotencyKey: `activity_overdue:${activity.id}`,
+        });
+      }
+    }
+  }
+
+  // --- Project milestone due (approaching or due; not repeatedly after completion) ---
+  if (prefs.projectNotificationsEnabled && !quiet) {
+    const tomorrow = nextDay(local.isoDate);
+    for (const milestone of input.projectMilestones ?? []) {
+      if (COMPLETE.has(milestone.status)) continue;
+      const due = milestone.dueDate;
+      if (!due) continue;
+      if (due === tomorrow || due === local.isoDate) {
+        candidates.push({
+          ...base,
+          notificationType: "project_milestone_due",
+          title: `Project milestone due: ${milestone.title}`,
+          body: due === tomorrow ? "Scheduled for tomorrow." : "Scheduled for today.",
+          actionUrl: "/learn",
+          metadata: { milestoneId: milestone.id, dueDate: due, projectTitle: milestone.projectTitle ?? null },
+          idempotencyKey: `project_milestone_due:${milestone.id}:${due}`,
         });
       }
     }

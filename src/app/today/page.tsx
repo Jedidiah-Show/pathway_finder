@@ -25,6 +25,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { countUnreadNotifications } from "@/lib/notifications/service";
 import { rescheduleSchema } from "@/lib/validation";
 import { rankNextActivities } from "@/lib/roadmaps/today";
+import { getNotificationPreferences } from "@/lib/notifications/service";
+import { zonedParts } from "@/lib/notifications/time";
 
 export const dynamic = "force-dynamic";
 
@@ -105,7 +107,12 @@ async function addJournal(formData: FormData) {
   if (!user) redirect("/login");
   const learner = await ensureLearner(user.id, user.email ?? null);
   if (!learner) throw new Error("Learner profile not found.");
-  const todayKey = new Date().toISOString().slice(0, 10);
+  // Learner local date in their timezone, not server UTC.
+  let todayKey = new Date().toISOString().slice(0, 10);
+  try {
+    const notifPrefs = await getNotificationPreferences(user.id);
+    todayKey = zonedParts(new Date(), notifPrefs.timezone).isoDate;
+  } catch { /* fall back to UTC date */ }
   const read = (name: string) => { const v = formData.get(name); return v ? String(v).trim() || null : null; };
   await createJournalEntry({
     authUserId: user.id,
@@ -130,10 +137,12 @@ async function generateScheduledReview(formData: FormData) {
   const learner = await ensureLearner(user.id, user.email ?? null);
   if (!learner) throw new Error("Learner profile not found.");
   const periodType = formData.get("periodType") === "monthly" ? "monthly" : "weekly";
+  const aiAssistedReview = formData.get("aiAssistedReview") === "on";
   await createScheduledReview({
     authUserId: user.id,
     learnerId: learner.id,
     periodType,
+    aiAssistedReview,
   });
   redirect("/today");
 }
@@ -161,7 +170,12 @@ export default async function TodayPage() {
   const learner = await ensureLearner(user.id, user.email ?? null);
   if (!learner) redirect("/learn");
 
-  const todayKey = new Date().toISOString().slice(0, 10);
+  // Learner local date in their timezone, not server UTC.
+  let todayKey = new Date().toISOString().slice(0, 10);
+  try {
+    const notifPrefs = await getNotificationPreferences(user.id);
+    todayKey = zonedParts(new Date(), notifPrefs.timezone).isoDate;
+  } catch { /* fall back to UTC date */ }
   const unreadNotifications = await countUnreadNotifications(user.id).catch(() => 0);
   const [plan, recommendations, roadmaps, evidence] = await Promise.all([
     getLearnerTodayActivities(learner.id, todayKey).catch(() => ({
@@ -359,12 +373,14 @@ export default async function TodayPage() {
           <CardTitle className="text-lg">Scheduled reviews</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <form action={generateScheduledReview}>
+          <form action={generateScheduledReview} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="periodType" value="weekly" />
+            <label className="flex items-center gap-1 text-xs text-muted-foreground"><input type="checkbox" name="aiAssistedReview" /> AI-assisted</label>
             <Button type="submit" size="sm" variant="outline">Generate last week&apos;s review</Button>
           </form>
-          <form action={generateScheduledReview}>
+          <form action={generateScheduledReview} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="periodType" value="monthly" />
+            <label className="flex items-center gap-1 text-xs text-muted-foreground"><input type="checkbox" name="aiAssistedReview" /> AI-assisted</label>
             <Button type="submit" size="sm" variant="outline">Generate last month&apos;s review</Button>
           </form>
           <p className="w-full text-xs text-muted-foreground">

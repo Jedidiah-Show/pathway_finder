@@ -669,7 +669,7 @@ export default async function LearnPage() {
                 </CardContent>
               </Card>
             ) : null}
-            {progress ? (
+            {fullSchedule.length === 0 && progress ? (
               <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm">
                 <p className="text-sm font-medium">Execution progress</p>
                 <div className="mt-2 flex items-center gap-2">
@@ -713,7 +713,7 @@ export default async function LearnPage() {
                     {persistedRoadmap.careerObjective}
                   </p>
                 </div>
-                {dailyActivities.length > 0 ? (
+                {fullSchedule.length === 0 && dailyActivities.length > 0 ? (
                   <div className="mt-3">
                     <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                       Daily execution

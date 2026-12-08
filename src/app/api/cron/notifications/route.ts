@@ -72,12 +72,38 @@ async function handle(request: Request): Promise<NextResponse> {
         status: a.status,
       }));
 
+      // Project milestones (capstone + weekly + monthly project deadlines where present).
+      const { data: milestones } = await supabase
+        .from("learner_capstone_milestones")
+        .select("id, title, due_date, status")
+        .eq("learner_id", learner.id)
+        .not("due_date", "is", null)
+        .limit(200);
+      const { data: weeklyProjects } = await supabase
+        .from("learner_weekly_projects")
+        .select("id, title, due_date, status")
+        .eq("learner_id", learner.id)
+        .not("due_date", "is", null)
+        .limit(200);
+      const { data: monthlyProjects } = await supabase
+        .from("learner_monthly_projects")
+        .select("id, title, due_date, status")
+        .eq("learner_id", learner.id)
+        .not("due_date", "is", null)
+        .limit(200);
+      const projectMilestones = [
+        ...((milestones ?? []) as Array<{ id: string; title: string; due_date: string | null; status: string }>),
+        ...((weeklyProjects ?? []) as Array<{ id: string; title: string; due_date: string | null; status: string }>),
+        ...((monthlyProjects ?? []) as Array<{ id: string; title: string; due_date: string | null; status: string }>),
+      ].map((m) => ({ id: m.id, title: m.title, dueDate: m.due_date, status: m.status }));
+
       const candidates = generateReminderCandidates({
         now,
         preferences,
         userId,
         learnerId: learner.id as string,
         activities: schedulable,
+        projectMilestones,
       });
 
       const result = await dispatchCandidates(candidates, preferences, appUrl, BATCH_LIMIT);

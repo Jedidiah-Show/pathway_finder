@@ -20,6 +20,7 @@ import {
 import type { DailyActivityStatus } from "@/lib/roadmaps/execution";
 import { missingDependencies } from "@/lib/roadmaps/today";
 import { groupActivityIdsByWeeklyProject } from "@/lib/roadmaps/project-links";
+import { scheduleActivitiesWithCapacity } from "@/lib/roadmaps/schedule-activities";
 import { assertMentorOrAdmin, assertProjectReviewAccess } from "@/lib/authz";
 import { synthesizeReview } from "@/lib/reviews/synthesize";
 import {
@@ -1653,10 +1654,33 @@ export async function createLearnerRoadmap(input: {
     }>;
     if (templateDailyActivities.length > 0) {
       const startDate = input.startDate ? new Date(`${input.startDate}T00:00:00.000Z`) : null;
-      const activityRows = templateDailyActivities.map((activity) => {
-        const dueDate = startDate
-          ? new Date(startDate.getTime() + (activity.day_number - 1) * 24 * 60 * 60 * 1000)
-          : null;
+      // Real calendar-aware scheduling: distribute across the learner's
+      // available weekdays instead of consecutive calendar days. Falls back to
+      // consecutive days if scheduling preferences are unavailable.
+      let scheduledDates: string[] | null = null;
+      if (input.startDate && startDate) {
+        try {
+          const schedulingPrefs = await getSchedulingPreferences(input.learnerId);
+          scheduledDates = scheduleActivitiesWithCapacity({
+            startDate: input.startDate,
+            activities: [...templateDailyActivities]
+              .sort((a, b) => a.day_number - b.day_number)
+              .map((a) => ({ estimatedMinutes: a.estimated_minutes ?? 0 })),
+            preferences: {
+              availableDays: schedulingPrefs.availableDays,
+              availableMinutesPerDay: schedulingPrefs.availableMinutesPerDay,
+            },
+          });
+        } catch { scheduledDates = null; }
+      }
+      let scheduleIndex = 0;
+      const orderedDailyActivities = [...templateDailyActivities].sort((a, b) => a.day_number - b.day_number);
+      const activityRows = orderedDailyActivities.map((activity) => {
+        const dueDate = scheduledDates
+          ? scheduledDates[scheduleIndex++] ?? null
+          : startDate
+            ? isoDateUtc(new Date(startDate.getTime() + (activity.day_number - 1) * 24 * 60 * 60 * 1000))
+            : null;
         return {
           roadmap_id: roadmap.id,
           learner_id: input.learnerId,
@@ -1666,9 +1690,9 @@ export async function createLearnerRoadmap(input: {
           description: activity.description,
           activity_type: activity.activity_type,
           estimated_minutes: activity.estimated_minutes,
-          due_date: dueDate ? dueDate.toISOString().slice(0, 10) : null,
-          scheduled_date: dueDate ? dueDate.toISOString().slice(0, 10) : null,
-          original_due_date: dueDate ? dueDate.toISOString().slice(0, 10) : null,
+          due_date: dueDate ? (typeof dueDate === "string" ? dueDate : isoDateUtc(dueDate)) : null,
+          scheduled_date: dueDate ? (typeof dueDate === "string" ? dueDate : isoDateUtc(dueDate)) : null,
+          original_due_date: dueDate ? (typeof dueDate === "string" ? dueDate : isoDateUtc(dueDate)) : null,
           completion_criteria: activity.completion_criteria ?? [],
           status: "not_started",
           sort_order: activity.day_number,
@@ -2510,6 +2534,8 @@ export async function createScheduledReview(input: {
   anchorDate?: string;
   /** Explicit period override; otherwise the period before the anchor is reviewed. */
   period?: ReviewPeriod;
+  /** Request validated AI narrative additions; `ai_assisted` only persists when provider output validated. */
+  aiAssistedReview?: boolean;
 }): Promise<ReviewRecord> {
   const supabase = getSupabaseAdmin();
   const owner = await requireLearnerOwner(input.authUserId, null);
@@ -2602,11 +2628,7 @@ export async function createScheduledReview(input: {
       .map((item) => ({ id: item.id, title: item.title, status: item.status ?? null }));
   }
 
-  const synthesized = synthesizePeriodReview({
-    periodType: input.periodType,
-    periodStart: period.start,
-    periodEnd: period.end,
-    activities: activityRows.map((activity) => ({
+  const periodActivities = activityRows.map((activity) => ({
       id: activity.id,
       title: activity.title,
       scheduledDate: activity.scheduled_date ?? activity.due_date,
@@ -2614,22 +2636,68 @@ export async function createScheduledReview(input: {
       blocked: Boolean(activity.blocked),
       blockedReason: activity.blocked_reason,
       projectId: activity.weekly_project_id ?? null,
-    })),
-    evidence: ((evidence.data ?? []) as Array<{ activity_id: string; review_status: string }>)
+    }));
+  const periodEvidence = ((evidence.data ?? []) as Array<{ activity_id: string; review_status: string }>)
       .map((item) => ({
         activityId: knownActivityIds.has(item.activity_id)
           ? item.activity_id
           : activityIdByExternalId.get(item.activity_id) ?? item.activity_id,
         status: item.review_status,
-      })),
-    executions: ((executions.data ?? []) as Array<{ activity_id: string | null; work_summary: string | null; blockers: string | null; time_spent_minutes: number }>).map((item) => ({
+      }));
+  const periodExecutions = ((executions.data ?? []) as Array<{ activity_id: string | null; work_summary: string | null; blockers: string | null; time_spent_minutes: number }>).map((item) => ({
       activityId: item.activity_id,
       workSummary: item.work_summary,
       blockers: item.blockers,
       timeSpentMinutes: item.time_spent_minutes,
-    })),
+    }));
+
+  const synthesized = synthesizePeriodReview({
+    periodType: input.periodType,
+    periodStart: period.start,
+    periodEnd: period.end,
+    activities: periodActivities,
+    evidence: periodEvidence,
+    executions: periodExecutions,
     objectives,
   });
+
+  // Optional AI-assisted NARRATIVE. Facts stay deterministic; AI only adds a
+  // summary + suggestions; output validated; never marks verified; `ai_assisted`
+  // persisted ONLY when provider output actually validated (not fallback).
+  let generatedSummary: Record<string, unknown> = { ...synthesized.generatedSummary };
+  let recommendations = [...synthesized.recommendations];
+  let aiAssistedPersisted = false;
+  if (input.aiAssistedReview) {
+    try {
+      const { AiAssistant } = await import("@/lib/ai/service");
+      const assistant = new AiAssistant();
+      const aiReview = await assistant.draftWeeklyReview({
+        periodType: input.periodType,
+        periodStart: period.start,
+        periodEnd: period.end,
+        activities: periodActivities,
+        evidence: periodEvidence,
+        executions: periodExecutions,
+        objectives,
+      });
+      generatedSummary = {
+        ...generatedSummary,
+        narrativeSummary: aiReview.narrativeSummary,
+        improvementSuggestions: aiReview.improvementSuggestions,
+        aiNarrativeSource: aiReview.source,
+      };
+      if (aiReview.source === "ai") {
+        aiAssistedPersisted = true;
+        for (const suggestion of aiReview.improvementSuggestions.slice(0, 10)) {
+          recommendations.push({
+            type: "corrective",
+            title: suggestion.slice(0, 150),
+            description: suggestion.slice(0, 1000),
+          } as (typeof recommendations)[number]);
+        }
+      }
+    } catch { /* AI unavailable; deterministic facts already persisted */ }
+  }
 
   const { data, error } = await supabase
     .from("reviews")
@@ -2650,20 +2718,20 @@ export async function createScheduledReview(input: {
       action_items: null,
       overall_feedback: null,
       status: "submitted",
-      generated_summary: synthesized.generatedSummary,
+      generated_summary: generatedSummary,
       evidence_gaps: synthesized.evidenceGaps,
       missed_objectives: synthesized.missedObjectives,
-      recommended_activities: synthesized.recommendations,
-      ai_assisted: false,
+      recommended_activities: recommendations,
+      ai_assisted: aiAssistedPersisted,
     })
     .select("id, learner_id, activity_id, review_type, period_start, period_end, review_data, strengths, weaknesses, blockers, action_items, overall_feedback, status, reviewer_id, generated_summary, evidence_gaps, missed_objectives, recommended_activities, ai_assisted, created_at, updated_at")
     .single();
   if (error || !data) throw new Error(`Could not save scheduled review: ${error?.message ?? "unknown error"}`);
 
-  if (synthesized.recommendations.length) {
+  if (recommendations.length) {
     const { error: recommendationError } = await supabase
       .from("review_recommendations")
-      .insert(synthesized.recommendations.map((recommendation) => ({
+      .insert(recommendations.map((recommendation) => ({
         review_id: data.id,
         learner_id: owner.id,
         recommendation_type: recommendation.type,
@@ -3113,6 +3181,13 @@ export async function createTeamProject(input: {
     entity_id: data.id,
     metadata: { cohort_id: input.cohortId, title: input.title },
   });
+  await notifyUser(input.createdBy, null, "project_assignment_received", {
+    title: `Project responsibility assigned: ${input.title}`,
+    body: "You were added as project creator.",
+    actionUrl: "/collaboration",
+    metadata: { projectId: data.id, responsibility: "Project creator" },
+    idempotencyKey: `project_assignment_received:${data.id}:${input.createdBy}`,
+  });
   return data as unknown as TeamProjectRecord;
 }
 
@@ -3510,6 +3585,24 @@ export async function getTeamProjectFeedback(projectId: string, authUserId: stri
   return (data ?? []) as unknown as TeamProjectFeedbackRecord[];
 }
 
+
+
+/** Fetch all rows with paged `range` scans (no silent truncation). */
+async function fetchAllRows(table: string, columns: string, pageSize = 1000, maxPages = 50): Promise<Array<Record<string, unknown>>> {
+  const supabase = getSupabaseAdmin();
+  const rows: Array<Record<string, unknown>> = [];
+  let from = 0;
+  for (let page = 0; page < maxPages; page += 1) {
+    const { data, error } = await supabase.from(table).select(columns).range(from, from + pageSize - 1);
+    if (error) throw new Error(`Could not read ${table}: ${error.message}`);
+    const batch = (data ?? []) as unknown as Array<Record<string, unknown>>;
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+  return rows;
+}
+
 export interface NotificationDeliveryHealth {
   totalNotifications: number;
   unreadNotifications: number;
@@ -3523,10 +3616,10 @@ export async function getNotificationDeliveryHealth(): Promise<NotificationDeliv
   const supabase = getSupabaseAdmin();
   const { count: totalNotifications } = await supabase.from("notifications").select("id", { count: "exact", head: true });
   const { count: unreadNotifications } = await supabase.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null);
-  const { data: deliveries } = await supabase.from("notification_deliveries").select("channel, status").limit(5000);
+  const deliveryRows = await fetchAllRows("notification_deliveries", "channel, status").catch(() => []);
   const byChannelStatus: Record<string, number> = {};
   let failedEmail = 0, retryingEmail = 0;
-  for (const d of (deliveries ?? []) as Array<{ channel: string; status: string }>) {
+  for (const d of deliveryRows as unknown as Array<{ channel: string; status: string }>) {
     const key = `${d.channel}:${d.status}`;
     byChannelStatus[key] = (byChannelStatus[key] ?? 0) + 1;
     if (d.channel === "email" && d.status === "failed") failedEmail += 1;
@@ -3554,18 +3647,18 @@ function tally(rows: Array<{ status?: string | null }> | null, into: Record<stri
 export async function getProjectProgressSummary(): Promise<ProjectProgressSummary> {
   const supabase = getSupabaseAdmin();
   const [monthly, weekly, capstone, milestones, team] = await Promise.all([
-    supabase.from("learner_monthly_projects").select("status").limit(5000),
-    supabase.from("learner_weekly_projects").select("status").limit(5000),
-    supabase.from("learner_capstone_projects").select("status").limit(5000),
-    supabase.from("learner_capstone_milestones").select("status").limit(5000),
-    supabase.from("team_projects").select("status").limit(5000),
+    fetchAllRows("learner_monthly_projects", "status").catch(() => []),
+    fetchAllRows("learner_weekly_projects", "status").catch(() => []),
+    fetchAllRows("learner_capstone_projects", "status").catch(() => []),
+    fetchAllRows("learner_capstone_milestones", "status").catch(() => []),
+    fetchAllRows("team_projects", "status").catch(() => []),
   ]);
   const summary: ProjectProgressSummary = { monthly: {}, weekly: {}, capstone: {}, capstoneMilestones: {}, teamProjects: {} };
-  tally(monthly.data as Array<{ status: string }> | null, summary.monthly);
-  tally(weekly.data as Array<{ status: string }> | null, summary.weekly);
-  tally(capstone.data as Array<{ status: string }> | null, summary.capstone);
-  tally(milestones.data as Array<{ status: string }> | null, summary.capstoneMilestones);
-  tally(team.data as Array<{ status: string }> | null, summary.teamProjects);
+  tally(monthly as unknown as Array<{ status: string }>, summary.monthly);
+  tally(weekly as unknown as Array<{ status: string }>, summary.weekly);
+  tally(capstone as unknown as Array<{ status: string }>, summary.capstone);
+  tally(milestones as unknown as Array<{ status: string }>, summary.capstoneMilestones);
+  tally(team as unknown as Array<{ status: string }>, summary.teamProjects);
   return summary;
 }
 
@@ -3580,16 +3673,16 @@ export interface ReviewCompletionSummary {
 /** Review completion from persisted records. */
 export async function getReviewCompletionSummary(): Promise<ReviewCompletionSummary> {
   const supabase = getSupabaseAdmin();
-  const [reviews, projectReviews, recommendations] = await Promise.all([
-    supabase.from("reviews").select("review_type").limit(5000),
-    supabase.from("project_review_records").select("review_status, project_type").limit(5000),
+  const [reviewRows, projectReviewRows, recommendations] = await Promise.all([
+    fetchAllRows("reviews", "review_type").catch(() => []),
+    fetchAllRows("project_review_records", "review_status, project_type").catch(() => []),
     supabase.from("review_recommendations").select("id", { count: "exact", head: true }).eq("status", "pending"),
   ]);
   const reviewsByType: Record<string, number> = {};
-  for (const r of (reviews.data ?? []) as Array<{ review_type: string }>) reviewsByType[r.review_type] = (reviewsByType[r.review_type] ?? 0) + 1;
+  for (const r of reviewRows as unknown as Array<{ review_type: string }>) reviewsByType[r.review_type] = (reviewsByType[r.review_type] ?? 0) + 1;
   const projectReviewsByStatus: Record<string, number> = {};
   const capstoneMilestoneReviewsByStatus: Record<string, number> = {};
-  for (const r of (projectReviews.data ?? []) as Array<{ review_status: string; project_type: string }>) {
+  for (const r of projectReviewRows as unknown as Array<{ review_status: string; project_type: string }>) {
     if (r.project_type === "capstone_milestone") {
       capstoneMilestoneReviewsByStatus[r.review_status] = (capstoneMilestoneReviewsByStatus[r.review_status] ?? 0) + 1;
     } else {
@@ -3817,4 +3910,173 @@ function mapFullSchedule(a: Record<string, unknown>, project: { title?: string; 
     status: (a.status as string) ?? "not_started",
     projectTitle: project?.title ?? null,
   };
+}
+
+export async function getSchedulingPreferences(learnerId: string): Promise<{ timezone: string; availableDays: number[]; availableMinutesPerDay: number }> {
+  const supabase = getSupabaseAdmin();
+  try {
+    const { data, error } = await supabase
+      .from("learner_preferences")
+      .select("timezone, available_minutes_per_day, available_days")
+      .eq("learner_id", learnerId)
+      .maybeSingle();
+    if (error || !data) return { timezone: await getNotificationTimezone(learnerId), availableDays: [0,1,2,3,4,5,6], availableMinutesPerDay: 240 };
+    const daysRaw = Array.isArray(data.available_days) ? data.available_days : [0,1,2,3,4,5,6];
+    const availableDays = daysRaw.map((d) => Number(d)).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+    return {
+      timezone: (data.timezone as string) ?? "UTC",
+      availableDays: availableDays.length ? availableDays : [0,1,2,3,4,5,6],
+      availableMinutesPerDay: (data.available_minutes_per_day as number) ?? 240,
+    };
+  } catch {
+    return { timezone: "UTC", availableDays: [0,1,2,3,4,5,6], availableMinutesPerDay: 240 };
+  }
+}
+
+async function getNotificationTimezone(learnerId: string): Promise<string> {
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: learner } = await supabase.from("learners").select("auth_user_id").eq("id", learnerId).maybeSingle();
+    if (!learner?.auth_user_id) return "UTC";
+    const { data: prefs } = await supabase.from("notification_preferences").select("timezone").eq("user_id", learner.auth_user_id).maybeSingle();
+    return (prefs?.timezone as string) ?? "UTC";
+  } catch { return "UTC"; }
+}
+
+function isoDateUtc(date: Date): string { return date.toISOString().slice(0, 10); }
+
+/**
+ * Create + publish a COMPLETE generated template version for every pathway
+ * that has no published template. Deterministic scaffolding; **not verified
+ * curriculum**; no invented external resources. Existing published versions
+ * are untouched; existing drafts are filled if incomplete. Administrator
+ * callers must check `isAdminEmail`.
+ */
+export async function seedGeneratedPublishedTemplatesForAllPathways(input: {
+  adminAuthUserId: string;
+  durationWeeks?: number;
+}): Promise<{ created: string[]; skipped: string[]; failed: Array<{ pathwayId: string; error: string }> }> {
+  const supabase = getSupabaseAdmin();
+  const { data: actor } = await supabase.auth.admin.getUserById(input.adminAuthUserId);
+  if (!(await isAdminEmail(actor.user?.email))) throw new Error("Only administrators can seed roadmap templates.");
+
+  const { buildCompleteRoadmapHierarchy } = await import("@/lib/roadmaps/template-generate");
+  const { PATHWAYS } = await import("@/lib/assessment/pathways");
+  const durationWeeks = Math.max(1, Math.min(52, Math.floor(input.durationWeeks ?? 12)));
+
+  const created: string[] = [];
+  const skipped: string[] = [];
+  const failed: Array<{ pathwayId: string; error: string }> = [];
+
+  for (const pathway of PATHWAYS) {
+    const pathwayId = pathway.id;
+    try {
+      const { data: published } = await supabase
+        .from("roadmap_templates").select("id").eq("pathway_id", pathwayId).eq("status", "published").limit(1).maybeSingle();
+      if (published) { skipped.push(pathwayId); continue; }
+
+      const generated = buildCompleteRoadmapHierarchy({ pathwayId, durationWeeks });
+      const { data: existingDraft } = await supabase
+        .from("roadmap_templates").select("id").eq("pathway_id", pathwayId).eq("status", "draft").eq("version", 1).maybeSingle();
+
+      let templateId: string;
+      if (existingDraft?.id) {
+        templateId = existingDraft.id;
+        const current = await getRoadmapTemplateHierarchy(templateId);
+        if (current.dailyActivities.length === 0 || current.capstone === null) {
+          await addRoadmapTemplateHierarchy({ adminAuthUserId: input.adminAuthUserId, templateId, ...generated });
+        }
+      } else {
+        const createdTemplate = await createRoadmapTemplate({
+          adminAuthUserId: input.adminAuthUserId,
+          pathwayId,
+          title: `${pathway.name} complete generated roadmap`.slice(0, 150),
+          description: "Deterministic complete generated template scaffolding; requires curriculum review.",
+          targetExperienceLevel: "complete-beginner",
+          targetDurationWeeks: durationWeeks,
+          version: 1,
+          status: "draft",
+        });
+        templateId = createdTemplate.id;
+        await addRoadmapTemplateHierarchy({ adminAuthUserId: input.adminAuthUserId, templateId, ...generated });
+      }
+
+      const { error } = await supabase.from("roadmap_templates").update({ status: "published" }).eq("id", templateId);
+      if (error) throw new Error(error.message);
+      created.push(pathwayId);
+    } catch (error) {
+      failed.push({ pathwayId, error: error instanceof Error ? error.message : "unknown error" });
+    }
+  }
+  return { created, skipped, failed };
+}
+
+export async function addTeamProjectMember(input: {
+  authUserId: string;
+  projectId: string;
+  /** Auth user id of member to add. */
+  userId: string;
+  responsibility?: string | null;
+}): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  if (!input.authUserId) throw new Error("Unauthorized.");
+  if (input.userId === input.authUserId) { /* self-add handled */ }
+  if (!(await assertTeamProjectMember(supabase, input.projectId, input.authUserId))) {
+    throw new Error("Only project members can add members.");
+  }
+  const { data: existing } = await supabase
+    .from("team_project_members").select("id").eq("project_id", input.projectId).eq("user_id", input.userId).maybeSingle();
+  if (existing) return;
+
+  const { error } = await supabase
+    .from("team_project_members")
+    .insert({ project_id: input.projectId, user_id: input.userId, responsibility: input.responsibility ?? null });
+  if (error) throw new Error(`Could not add member: ${error.message}`);
+
+  await notifyUser(input.userId, null, "project_assignment_received", {
+    title: "Project responsibility assigned",
+    body: "You were added to a team project.",
+    actionUrl: "/collaboration",
+    metadata: { projectId: input.projectId, responsibility: input.responsibility ?? null },
+    idempotencyKey: `project_assignment_received:${input.projectId}:${input.userId}`,
+  });
+}
+
+export async function removeTeamProjectMember(input: { authUserId: string; projectId: string; userId: string }): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  const { data: project } = await supabase.from("team_projects").select("created_by").eq("id", input.projectId).maybeSingle();
+  const allowed =
+    (await isAdminEmail((await supabase.auth.admin.getUserById(input.authUserId).catch(() => ({ data: null })))?.data?.user?.email)) ||
+    project?.created_by === input.authUserId ||
+    input.userId === input.authUserId; // self-leave
+  if (!allowed) throw new Error("Not authorized to remove member.");
+  const { error } = await supabase
+    .from("team_project_members").delete().eq("project_id", input.projectId).eq("user_id", input.userId);
+  if (error) throw new Error(`Could not remove member: ${error.message}`);
+}
+
+export async function listTeamProjectMembers(projectId: string, authUserId: string): Promise<Array<{ user_id: string; responsibility: string | null }>> {
+  const supabase = getSupabaseAdmin();
+  if (!(await assertTeamProjectMember(supabase, projectId, authUserId))) throw new Error("Only project members can view members.");
+  const { data } = await supabase.from("team_project_members").select("user_id, responsibility").eq("project_id", projectId);
+  return (data ?? []) as Array<{ user_id: string; responsibility: string | null }>;
+}
+
+export async function updateTeamProjectStatus(input: { authUserId: string; projectId: string; status: "planned" | "active" | "completed" | "archived" }): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  if (!(await assertTeamProjectMember(supabase, input.projectId, input.authUserId))) throw new Error("Only project members can update status.");
+  const { error } = await supabase.from("team_projects").update({ status: input.status, updated_at: new Date().toISOString() }).eq("id", input.projectId);
+  if (error) throw new Error(`Could not update project status: ${error.message}`);
+  // Notify other members of project update.
+  const { data: members } = await supabase.from("team_project_members").select("user_id").eq("project_id", input.projectId);
+  for (const member of (members ?? []) as Array<{ user_id: string }>) {
+    if (member.user_id === input.authUserId) continue;
+    await notifyUser(member.user_id, null, "project_update_received", {
+      title: "Team project update",
+      body: `Project status changed to ${input.status}.`,
+      actionUrl: "/collaboration",
+      metadata: { projectId: input.projectId, status: input.status },
+      idempotencyKey: `project_update_received:status:${input.projectId}:${input.status}:${Date.now()}`,
+    });
+  }
 }

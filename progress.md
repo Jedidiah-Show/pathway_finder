@@ -596,3 +596,62 @@ left for owner cleanup; **nothing sensitive captured**):
 `pathfinder.dummy*` auth users + generated `FE` learner roadmap; **re-enable
 Supabase "Confirm email".** Milestone-9 live checks now partially verified;
 live RLS / mentor / admin / email-scheduler still open.
+
+## Remaining recommendations implemented (except Resend paid domain + Cron upgrade)
+
+**Removed / changed:** `/learn` no longer renders legacy 2-milestone
+`dailyActivities` + legacy progress when `fullSchedule` (normalized) exists;
+legacy retained read-only fallback + backward-compatible `roadmap` JSON; single
+normalized + full roadmap view.
+
+**Real calendar scheduling + per-learner availability + timezone:**
+- Migration `0016_learner_scheduling_preferences.sql` — `learner_preferences`
+  (timezone, `available_minutes_per_day`, `available_days`, preferred + reminder
+  fields); RLS owned; **pending owner application**; safe fallbacks when absent.
+- `scheduleActivitiesWithCapacity()` pure packing onto available weekdays up to
+  daily minutes; oversized sessions scheduled (not split/dropped); order kept.
+- `createLearnerRoadmap` schedules template daily activities across available
+  days (not consecutive calendar days) honoring `available_days` +
+  `available_minutes_per_day`; `getSchedulingPreferences()` reads prefs +
+  `notification_preferences.timezone`. Falls back consecutive days on error.
+- `/today` + journal use **learner timezone local date** (`zonedParts`).
+- **Not** implemented: splitting into sub-day sessions, preferred work-hour
+  scheduling, full recalculation on plan changes, weekly boundary preservation.
+
+**Published curriculum per pathway:** `seedGeneratedPublishedTemplatesForAllPathways`
+(admin) creates + publishes a complete generated template for every pathway
+without a published version; `/admin/roadmaps` button; `ensureLearnerRoadmap`
+then prefers it. **Generated scaffolding, NOT verified curriculum**; resource
+references not invented. **No per-pathway human-reviewed content added.**
+
+**Notification coverage:** `daily_plan_available`, `project_milestone_due`
+(tomorrow/due; capstone + weekly + monthly; disabled category honored);
+`project_assignment_received` (create + add member); `project_update_received`
+(status + feedback); `mentor_feedback_received`, `evidence_needs_improvement`,
+`improvement_action_assigned`; `project_milestone_due`. Cron `/api/cron/notifications`
+scans milestones + projects. Not added: push, private previews. **Cron upgrade
+excluded;** `daily_plan_available` + reminder share preference toggle.
+
+**AI-assisted review persistence:** `createScheduledReview(aiAssistedReview?)`
+adds validated `narrativeSummary` + `improvementSuggestions` + `aiNarrativeSource`
++ corrective suggestions; factual counts stay deterministic; `ai_assisted=true`
+only when provider output validated (not fallback); no verification; `/today`
+checkbox. Suggestions not auto-apply; `updateReviewRecommendation converted`
+remains acceptance path; `/today` pending reviews.
+
+**Peer review / membership:** `addTeamProjectMember`, `removeTeamProjectMember`
+(member/creator/admin or self-leave), `listTeamProjectMembers`,
+`updateTeamProjectStatus`; membership enforced; `/collaboration` member
+add/remove + status + peer/feedback; `project_assignment_received`. Peer
+review cannot target self; no rating analytics.
+
+**Reporting pagination:** `fetchAllRows` paged `range` scans; `head` counts;
+applied to notifications, projects, reviews. `getAdminSnapshot` already paged.
+
+**Roadmap adjustment workflow:** existing `review_recommendations` →
+`updateReviewRecommendation('converted', scheduledDate)`; no automatic
+full-roadmap re-plan.
+
+**Checks:** typecheck + **113 tests** + production build. **Not verified live**
+(migration `0016` not applied by me; no DB secrets); **Resend paid domain**
+excluded; **Cron frequency** excluded.

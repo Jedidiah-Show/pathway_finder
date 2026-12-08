@@ -15,6 +15,10 @@ import {
   getAuthorizedDiscussions,
   getAuthorizedTeamProjects,
   submitTeamProjectFeedback,
+  addTeamProjectMember,
+  removeTeamProjectMember,
+  listTeamProjectMembers,
+  updateTeamProjectStatus,
 } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -25,6 +29,43 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+
+async function addTeamProjectMemberAction(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/admin/login");
+  const projectId = String(formData.get("projectId") ?? "");
+  const userId = String(formData.get("userId") ?? "").trim();
+  const responsibility = String(formData.get("responsibility") ?? "").trim() || null;
+  if (!projectId || !userId) throw new Error("Project and member user id are required.");
+  await addTeamProjectMember({ authUserId: user.id, projectId, userId, responsibility });
+  redirect("/collaboration");
+}
+
+async function removeTeamProjectMemberAction(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/admin/login");
+  const projectId = String(formData.get("projectId") ?? "");
+  const userId = String(formData.get("userId") ?? "");
+  if (!projectId || !userId) throw new Error("Project and member are required.");
+  await removeTeamProjectMember({ authUserId: user.id, projectId, userId });
+  redirect("/collaboration");
+}
+
+async function updateTeamProjectStatusAction(formData: FormData) {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/admin/login");
+  const projectId = String(formData.get("projectId") ?? "");
+  const status = String(formData.get("status") ?? "");
+  if (!projectId || !["planned","active","completed","archived"].includes(status)) throw new Error("Invalid status.");
+  await updateTeamProjectStatus({ authUserId: user.id, projectId, status: status as "planned" | "active" | "completed" | "archived" });
+  redirect("/collaboration");
+}
 
 async function submitTeamProjectFeedbackAction(formData: FormData) {
   "use server";
@@ -230,7 +271,10 @@ export default async function CollaborationPage() {
               No team projects yet.
             </CardContent>
           </Card>
-        ) : teamProjects.map((project) => (
+        ) : await Promise.all(teamProjects.map(async (project) => {
+          let members: Array<{ user_id: string; responsibility: string | null }> = [];
+          try { members = await listTeamProjectMembers(project.id, user.id); } catch { members = []; }
+          return (
           <Card key={project.id} className="card-surface">
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between gap-3">
@@ -241,6 +285,30 @@ export default async function CollaborationPage() {
             <CardContent className="space-y-2 text-sm text-muted-foreground">
               {project.description ? <p>{project.description}</p> : null}
               {project.objectives ? <p>{project.objectives}</p> : null}
+              <form action={updateTeamProjectStatusAction} className="flex items-center gap-2 text-xs">
+                <input type="hidden" name="projectId" value={project.id} />
+                <select name="status" defaultValue={project.status} className="h-8 rounded-md border border-white/10 bg-background px-2">
+                  <option value="planned">Planned</option><option value="active">Active</option><option value="completed">Completed</option><option value="archived">Archived</option>
+                </select>
+                <Button type="submit" size="sm" variant="ghost">Update status</Button>
+              </form>
+              <details className="border-t border-white/10 pt-2">
+                <summary className="cursor-pointer text-xs">Members ({members.length})</summary>
+                <ul className="mt-1 space-y-1">
+                  {members.map((m) => (
+                    <li key={m.user_id} className="flex items-center justify-between gap-2 text-xs">
+                      <span>{m.user_id}{m.responsibility ? ` — ${m.responsibility}` : ""}</span>
+                      <form action={removeTeamProjectMemberAction}><input type="hidden" name="projectId" value={project.id} /><input type="hidden" name="userId" value={m.user_id} /><Button type="submit" size="sm" variant="ghost">Remove</Button></form>
+                    </li>
+                  ))}
+                </ul>
+                <form action={addTeamProjectMemberAction} className="mt-2 flex flex-wrap gap-2 text-xs">
+                  <input type="hidden" name="projectId" value={project.id} />
+                  <input name="userId" placeholder="Member auth user id" className="h-8 rounded-md border border-white/10 bg-background px-2" />
+                  <input name="responsibility" placeholder="Responsibility" className="h-8 rounded-md border border-white/10 bg-background px-2" />
+                  <Button type="submit" size="sm" variant="outline">Add member</Button>
+                </form>
+              </details>
               <form action={submitTeamProjectFeedbackAction} className="mt-2 flex flex-col gap-2 border-t border-white/10 pt-2">
                 <input type="hidden" name="projectId" value={project.id} />
                 <textarea name="body" placeholder="Add feedback or peer review..." required minLength={1} className="min-h-16 rounded-md border border-white/10 bg-background p-2 text-xs" />
@@ -258,7 +326,8 @@ export default async function CollaborationPage() {
               </form>
             </CardContent>
           </Card>
-        ))}
+          );
+        }))}
       </div>
     </div>
   );
