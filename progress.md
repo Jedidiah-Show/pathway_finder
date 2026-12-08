@@ -429,7 +429,7 @@ AI-assisted review persistence with `ai_assisted=true` not exercised live.
 
 ## Phase 7 mentor & peer review (Milestone 7)
 
-**Implemented; migration `0015` pending owner application:**
+**Implemented; migration `0015` confirmed applied by owner:**
 
 - `0015_phase7_team_project_feedback.sql` — `team_project_feedback`; RLS
   members read/add; author-only edit/delete; author=`auth.uid()`; target
