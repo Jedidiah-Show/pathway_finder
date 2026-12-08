@@ -224,7 +224,10 @@ export default async function TodayPage() {
             })}
           </p>
         </div>
-        <a href="/notifications" className="ml-auto rounded-md border border-white/10 px-3 py-2 text-sm text-muted-foreground hover:text-foreground">{unreadNotifications} unread</a>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <a href="/notifications" className="rounded-md border border-white/10 px-3 py-2 text-sm text-muted-foreground hover:text-foreground">{unreadNotifications} unread</a>
+          <span className="rounded-md border border-white/10 px-3 py-2 text-sm text-muted-foreground">{recommendations.length} pending reviews</span>
+        </div>
       </div>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
